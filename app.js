@@ -1,4 +1,4 @@
-// KING_BUDGET v1 - King + Aimee budget app. Data in TEST Supabase (budget_* tables, household-locked by RLS).
+// KING_BUDGET v2 - Josh + Aimee budget app. Data in TEST Supabase (budget_* tables, household-locked by RLS).
 (() => {
 const SB_URL = "https://cqetawiuvnwkmmcrluxj.supabase.co";
 const SB_KEY = "sb_publishable_lpyZu3BGBfMRHRzEqLmqXw_VbxFAN5U";
@@ -46,7 +46,7 @@ function showAuth(step) {
   $("#boot").hidden = true; $("#app").hidden = true; $("#auth").hidden = false;
   $("#authForm").hidden = step !== "login"; $("#joinForm").hidden = step !== "join";
   $("#authTitle").textContent = step === "join" ? "Join your home" : signup ? "Create account" : "Sign in";
-  $("#authSub").textContent = step === "join" ? "Enter the home code once. After that it opens straight to your budget." : "For King and Aimee. Same view, same controls.";
+  $("#authSub").textContent = step === "join" ? "Enter the home code once. After that it opens straight to your budget." : "Your home budget, together.";
 }
 $("#authSwap").onclick = () => { signup = !signup; $("#authGo").textContent = signup ? "Create account" : "Sign in";
   $("#authSwap").textContent = signup ? "Have an account? Sign in" : "New here? Create an account"; $("#pw").autocomplete = signup ? "new-password" : "current-password"; showAuth("login"); };
@@ -61,7 +61,7 @@ $("#authForm").onsubmit = async e => {
 $("#joinForm").onsubmit = async e => {
   e.preventDefault(); const m = $("#joinMsg"); m.className = "msg"; m.textContent = "Joining...";
   const { error } = await sb.rpc("budget_join", { p_code: $("#jc").value, p_name: $("#jn").value.trim() });
-  if (error) { m.className = "msg err"; m.textContent = error.message.includes("match") ? "That code doesn't match. Check it with King." : error.message; return; }
+  if (error) { m.className = "msg err"; m.textContent = error.message.includes("match") ? "That code doesn't match. Check it and try again." : error.message; return; }
   start();
 };
 $("#joinOut").onclick = async () => { await sb.auth.signOut(); showAuth("login"); };
@@ -103,16 +103,17 @@ async function del(table, id) {
   if (r.error) { toast("Couldn't delete: " + r.error.message); return false; }
   await load(); render(); return true;
 }
+// KING_BUDGET v2: every holding (stocks, ETFs, crypto) gets a fresh price each time the app opens or comes back.
 async function refreshPrices() {
-  const crypto = S.holdings.filter(h => h.kind === "crypto"); let changed = false;
-  await Promise.all(crypto.map(async h => {
-    try {
-      const j = await (await fetch(`https://api.coinbase.com/v2/prices/${encodeURIComponent(h.symbol)}-USD/spot`)).json();
-      const p = +j?.data?.amount; if (p > 0) { h.price = p; h.price_at = new Date().toISOString(); changed = true;
-        sb.from("budget_holdings").update({ price: p, price_at: h.price_at }).eq("id", h.id).then(() => {}); }
-    } catch (e) {}
-  }));
-  if (changed && S.tab === "money") render();
+  const hs = S.holdings.filter(h => h.symbol && h.kind !== "other"); if (!hs.length) return;
+  const syms = [...new Map(hs.map(h => [h.symbol.toUpperCase(), { symbol: h.symbol, kind: h.kind }])).values()];
+  let prices = {};
+  try { const { data, error } = await sb.functions.invoke("budget-prices", { body: { symbols: syms } }); if (!error && data) prices = data.prices || {}; } catch (e) {}
+  const now = new Date().toISOString(); let changed = false;
+  hs.forEach(h => { const p = +prices[h.symbol.toUpperCase()];
+    if (p > 0) { h.price = p; h.price_at = now; changed = true; sb.from("budget_holdings").update({ price: p, price_at: now }).eq("id", h.id).then(() => {}); } });
+  S.pricesAt = changed ? now : S.pricesAt;
+  if (changed && (S.tab === "money")) render();
 }
 
 /* ---------- math ---------- */
@@ -250,30 +251,56 @@ function bills() {
   const tot = S.bills.reduce((s, b) => s + billMonthly(b), 0);
   const row = b => `<button class="item" data-edit="bill" data-id="${b.id}" type="button"><span class="ic">${svg(/insurance/i.test(b.name) ? "car" : /rent/i.test(b.name) ? "house" : "bills")}</span><span class="main"><b>${esc(b.name)}${b.estimate ? '<span class="tag">estimate</span>' : ""}${!b.active ? '<span class="tag">paused</span>' : ""}</b><small>${b.due_day ? (b.freq === "yearly" ? MONTHS[(b.due_month || 1) - 1] + " " + b.due_day : "Due the " + ord(b.due_day)) : "Due date not set"} · ${esc(b.payer || "")}${b.account ? " · " + esc(b.account) : ""}${b.autopay ? " · autopay" : ""}</small></span><span class="amt num">${money2(b.amount)}${b.freq === "yearly" ? "/yr" : ""}</span></button>`;
   return `<div class="pagehead"><div><h1>Bills</h1><p>${money(tot)} a month, with yearly bills set aside a little each month</p></div><button class="btn" data-new="bill" type="button">${svg("plus")}Add bill</button></div>
-  <div class="grid"><section class="card c7"><h2>Every month</h2><div class="list">${mo.map(row).join("")}</div></section>
+  <div class="grid">${realCard()}<section class="card c7"><h2>Every month</h2><div class="list">${mo.map(row).join("")}</div></section>
   <section class="card c5"><h2>Once a year</h2><div class="list">${yr.map(row).join("") || '<p class="empty">None.</p>'}</div>
   <p class="mut" style="font-size:14px">Set aside ${money(yr.reduce((s, b) => s + (+b.amount || 0), 0) / 12)} a month so these never surprise you.</p></section></div>`;
+}
+// KING_BUDGET v2: estimates (Aimee's bills, both car insurances) get typed in right here.
+function realCard() {
+  const est = S.bills.filter(b => b.estimate && b.active); if (!est.length && !S.realDone) return "";
+  return `<section class="card c12 real"><h2>Enter real amounts</h2>
+    <p class="mut" style="margin:-6px 0 12px">These are guesses for now. Type the real monthly amount and tap Save; Aimee can split hers into separate bills with Add Aimee's bill.</p>
+    <div class="list">${est.map(b => `<div class="realrow"><span class="ic">${svg(/insurance/i.test(b.name) ? "car" : "bills")}</span>
+      <label class="main" for="real_${b.id}"><b>${esc(b.name)}</b><small>Guess: ${money2(b.amount)} a month</small></label>
+      <input id="real_${b.id}" class="realin" inputmode="decimal" placeholder="${esc(b.amount)}" aria-label="Real amount for ${esc(b.name)}">
+      <button class="btn ink" data-real="${b.id}" type="button">Save</button></div>`).join("") || '<p class="empty">All real now. Nice.</p>'}</div>
+    <button class="btn" data-new="aimeebill" type="button" style="margin-top:12px">${svg("plus")}Add Aimee's bill</button></section>`;
+}
+async function saveReal(id) {
+  const v = parseFloat(($("#real_" + id)?.value || "").replace(/[^0-9.]/g, ""));
+  if (!(v >= 0) || isNaN(v)) return toast("Type the amount first");
+  S.realDone = true;
+  if (await save("budget_bills", { id, amount: v, estimate: false })) toast("Saved");
 }
 const ord = n => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
 
 function moneyView() {
   const hv = a => S.holdings.filter(h => h.account_id === a.id).reduce((s, h) => s + (+h.qty || 0) * (+h.price || 0), 0);
-  const val = a => S.holdings.some(h => h.account_id === a.id) ? hv(a) : +a.balance || 0;
+  const val = a => (a.kind === "investing" || a.kind === "crypto") ? hv(a) + (+a.balance || 0) : +a.balance || 0;
   const total = S.accounts.reduce((s, a) => s + val(a), 0);
-  const kinds = [["checking", "Cash"], ["savings", "Savings"], ["investing", "Investing"], ["crypto", "Crypto"], ["credit", "Credit cards"]];
   const ic = { checking: "bank", savings: "bank", investing: "money", crypto: "coin", credit: "card" };
+  const acctRow = a => `<button class="item" data-edit="account" data-id="${a.id}" type="button"><span class="ic">${svg(ic[a.kind])}</span><span class="main"><b>${esc(a.name)} <span class="tag">${esc(a.owner || "")}</span></b><small>${esc(a.note || "")}</small></span><span class="amt num ${val(a) < 0 ? "dn" : ""}">${money(val(a))}</span></button>`;
+  const cashCard = (k, n) => { const as = S.accounts.filter(a => a.kind === k); if (!as.length) return "";
+    return `<section class="card c6"><h2>${n}<span class="num" style="letter-spacing:0">${money(as.reduce((s, a) => s + val(a), 0))}</span></h2><div class="list">${as.map(acctRow).join("")}</div></section>`; };
+  const pd = n => money(n, n < 1 ? 4 : 2);
+  const invCard = (k, n) => { const as = S.accounts.filter(a => a.kind === k);
+    const hs = S.holdings.filter(h => as.some(a => a.id === h.account_id)).sort((x, y) => (+y.qty * +y.price) - (+x.qty * +x.price));
+    const rows = hs.map(h => { const a = as.find(x => x.id === h.account_id);
+      return `<button class="item" data-edit="holding" data-id="${h.id}" type="button"><span class="ic sym">${esc((h.symbol || "?").slice(0, 4))}</span><span class="main"><b>${esc(h.name || h.symbol)} <span class="tag">${esc(TYPE_LBL[h.kind] || h.kind)}</span></b><small>${(+h.qty).toLocaleString("en-US", { maximumFractionDigits: 6 })} at ${pd(+h.price || 0)} · ${esc(a ? a.name : "")} · added ${h.added_on ? short(parseD(h.added_on)) : "?"}</small></span><span class="amt num">${money((+h.qty || 0) * (+h.price || 0))}</span></button>`; }).join("");
+    return `<section class="card c6"><h2>${n}<span class="num" style="letter-spacing:0">${money(as.reduce((s, a) => s + val(a), 0))}</span></h2>
+      <div class="list">${rows || `<p class="empty">No ${n.toLowerCase()} yet.</p>`}</div>
+      <button class="btn wide" data-newinv="${k}" type="button" style="margin-top:12px">${svg("plus")}Add ${k === "crypto" ? "crypto" : "investment"}</button></section>`; };
   const g = S.goals[0];
   return `<div class="pagehead"><div><h1>Money</h1><p>Everything you two have, in one place</p></div><button class="btn" data-new="account" type="button">${svg("plus")}Add account</button></div>
-  <div class="grid"><section class="card c12"><h2>Net worth</h2><div class="nw serif">${money(total)}</div><p class="mut" style="margin:0">Crypto prices update live when you open the app. Tap any account to update its balance.</p></section>
-  ${kinds.map(([k, n]) => { const as = S.accounts.filter(a => a.kind === k); if (!as.length) return "";
-    return `<section class="card c6"><h2>${n}<span class="num" style="letter-spacing:0">${money(as.reduce((s, a) => s + val(a), 0))}</span></h2><div class="list">${as.map(a => {
-      const hs = S.holdings.filter(h => h.account_id === a.id);
-      const sub = hs.length ? hs.map(h => `${(+h.qty).toLocaleString()} ${esc(h.symbol)} at ${money(+h.price, h.price < 1 ? 4 : 2)}`).join(" · ") : esc(a.note || "");
-      return `<button class="item" data-edit="account" data-id="${a.id}" type="button"><span class="ic">${svg(ic[k])}</span><span class="main"><b>${esc(a.name)} <span class="tag">${esc(a.owner || "")}</span></b><small>${sub}</small></span><span class="amt num ${val(a) < 0 ? "dn" : ""}">${money(val(a))}</span></button>`; }).join("")}</div></section>`; }).join("")}
+  <div class="grid"><section class="card c12"><h2>Net worth</h2><div class="nw serif">${money(total)}</div><p class="mut" style="margin:0">Stock and crypto prices update every time either of you opens the app${S.pricesAt ? ", last at " + new Date(S.pricesAt).toLocaleTimeString("en-US", { hour: "numeric", minute: "2-digit" }) : ""}. Tap an account to update its balance.</p></section>
+  ${invCard("investing", "Investments")}${invCard("crypto", "Crypto")}
+  ${cashCard("checking", "Cash")}${cashCard("savings", "Savings")}${cashCard("credit", "Credit cards")}
+  ${(() => { const inv = S.accounts.filter(a => a.kind === "investing" || a.kind === "crypto"); return inv.length ? `<section class="card c6"><h2>Investment accounts</h2><div class="list">${inv.map(acctRow).join("")}</div><p class="mut" style="font-size:14px;margin:8px 0 0">Value = your holdings above plus any cash sitting in the account.</p></section>` : ""; })()}
   ${g ? `<section class="card c12"><h2>${esc(g.name)} <button class="link" data-edit="goal" data-id="${g.id}" type="button">Update</button></h2>
     <div class="kv"><span class="serif" style="font-size:32px">${money(g.saved)}</span><span class="mut">${g.target ? "of " + money(g.target) : "No target yet. Set one when you know the price range."}</span></div>${g.target ? meter(+g.saved, +g.target) : ""}</section>` : ""}
   </div>`;
 }
+const TYPE_LBL = { stock: "Stock", etf: "ETF", crypto: "Crypto", other: "Other" };
 
 function setup() {
   const people = S.people.map(p => { const mo = checkAmt(p) * 26 / 12;
@@ -301,7 +328,7 @@ const closeSheet = () => { $("#sheet").hidden = true; $("#sheetBody").innerHTML 
 const field = (k, label, v, type = "text", extra = "") => `<label class="lbl" for="f_${k}">${label}</label>` + (type === "select"
   ? `<select id="f_${k}" name="${k}">${extra.split("|").map(o => `<option${String(v ?? "") === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
   : `<input id="f_${k}" name="${k}" type="${type}" ${type === "number" ? 'inputmode="decimal" step="any"' : ""} value="${esc(v ?? "")}" ${extra}>`);
-const who = () => (S.member?.display_name || "").toLowerCase().startsWith("a") ? "Aimee" : "King";
+const who = () => (S.member?.display_name || "").toLowerCase().startsWith("a") ? "Aimee" : "Josh";
 
 function addSpend(t) {
   const isNew = !t; t = t || { kind: "spend", day: ymd(new Date()), who: who(), category: "" };
@@ -310,7 +337,7 @@ function addSpend(t) {
     <input class="amountin" id="amt" inputmode="decimal" placeholder="$0" value="${t.amount ? esc(t.amount) : ""}" aria-label="Amount" autofocus>
     <div id="catWrap"><label class="lbl">Category</label><div class="chips" id="catChips">${S.cats.map(c => `<button class="chip${t.category === c.name ? " on" : ""}" data-cat="${esc(c.name)}" type="button">${esc(c.name)}</button>`).join("")}</div></div>
     ${field("note", "What was it <span class='mut'>(optional)</span>", t.note)}
-    <div class="row2"><div>${field("who", "Who", t.who, "select", "King|Aimee|Both")}</div><div>${field("day", "Date", t.day, "date")}</div></div>
+    <div class="row2"><div>${field("who", "Who", t.who, "select", "Josh|Aimee|Both")}</div><div>${field("day", "Date", t.day, "date")}</div></div>
     <div class="actions">${isNew ? "" : '<button class="btn danger" data-del type="button">Delete</button>'}<button class="btn ink" data-go type="button">${isNew ? "Add" : "Save"}</button></div>`, b => {
     let kind = t.kind, cat = t.category;
     const sync = () => { b.querySelectorAll("[data-kind]").forEach(x => x.classList.toggle("on", x.dataset.kind === kind)); $("#catWrap", b).hidden = kind === "income"; };
@@ -340,15 +367,42 @@ function editForm(title, table, row, fields, canDelete) {
   });
 }
 const yn = v => v ? "Yes" : "No";
+// KING_BUDGET v2: add/edit an investment (name, type, shares, symbol, account); the entry date is kept.
+function editHolding(h, group) {
+  const isNew = !h; group = group || (h && h.kind === "crypto" ? "crypto" : "investing");
+  const accts = S.accounts.filter(a => a.kind === group);
+  h = h || { kind: group === "crypto" ? "crypto" : "stock", added_on: ymd(new Date()), account_id: accts[0]?.id };
+  const types = group === "crypto" ? [["crypto", "Crypto"]] : [["stock", "Stock"], ["etf", "ETF"], ["other", "Other"]];
+  openSheet(isNew ? (group === "crypto" ? "Add crypto" : "Add investment") : (h.name || h.symbol), `
+    ${field("name", "Name", h.name, "text", 'placeholder="' + (group === "crypto" ? "Dogecoin" : "Fermi") + '" autofocus')}
+    <div class="row2"><div>${field("symbol", "Symbol", h.symbol, "text", 'autocapitalize="characters" placeholder="' + (group === "crypto" ? "DOGE" : "FRMI") + '"')}</div>
+    <div><label class="lbl" for="f_kind">Type</label><select id="f_kind">${types.map(([v, l]) => `<option value="${v}"${h.kind === v ? " selected" : ""}>${l}</option>`).join("")}</select></div></div>
+    ${field("qty", group === "crypto" ? "Coins" : "Shares", h.qty, "number")}
+    <div class="row2"><div><label class="lbl" for="f_acct">Account</label><select id="f_acct">${accts.map(a => `<option value="${a.id}"${h.account_id === a.id ? " selected" : ""}>${esc(a.name)}</option>`).join("")}</select></div>
+    <div>${field("added_on", "Date added", h.added_on, "date")}</div></div>
+    <p class="mut" style="font-size:14px;margin:12px 0 0">The price fills in by itself from the symbol.</p>
+    <div class="actions">${isNew ? "" : '<button class="btn danger" data-del type="button">Delete</button>'}<button class="btn ink" data-go type="button">${isNew ? "Add" : "Save"}</button></div>`, b => {
+    $("[data-go]", b).onclick = async () => {
+      const sym = $("#f_symbol", b).value.trim().toUpperCase().replace(/[^A-Z0-9.\-]/g, ""), qty = parseFloat($("#f_qty", b).value);
+      if (!sym) return toast("Add the symbol");
+      if (!(qty > 0)) return toast("Add how many you have");
+      const row = { id: h.id, name: $("#f_name", b).value.trim() || sym, symbol: sym, kind: $("#f_kind", b).value, qty,
+        account_id: $("#f_acct", b).value || null, added_on: $("#f_added_on", b).value || ymd(new Date()) };
+      if (await save("budget_holdings", row)) { closeSheet(); toast(isNew ? "Added" : "Saved"); refreshPrices(); }
+    };
+    const d = $("[data-del]", b); if (d) d.onclick = async () => { if (await del("budget_holdings", h.id)) { closeSheet(); toast("Deleted"); } };
+  });
+}
 function edit(kind, id) {
   if (kind === "tx") return addSpend(S.tx.find(t => t.id === id));
-  if (kind === "bill") { const b = S.bills.find(x => x.id === id) || { freq: "monthly", active: true, payer: who() };
+  if (kind === "aimeebill") kind = "bill", id = "__aimee";
+  if (kind === "bill") { const b = S.bills.find(x => x.id === id) || { freq: "monthly", active: true, payer: id === "__aimee" ? "Aimee" : who() };
     return editForm(b.id ? b.name : "New bill", "budget_bills", b, [["name", "Name", b.name], ["amount", "Amount", b.amount, "number"], ["freq", "How often", b.freq, "select", "monthly|yearly"],
-      ["due_day", "Due day of the month", b.due_day, "number"], ["due_month", "Due month (yearly bills, 1-12)", b.due_month, "number"], ["payer", "Who pays", b.payer, "select", "King|Aimee|Joint"],
+      ["due_day", "Due day of the month", b.due_day, "number"], ["due_month", "Due month (yearly bills, 1-12)", b.due_month, "number"], ["payer", "Who pays", b.payer, "select", "Josh|Aimee|Joint"],
       ["account", "Paid from", b.account], ["autopay", "Autopay", yn(b.autopay), "select", "Yes|No"], ["estimate", "Is this a guess", yn(b.estimate), "select", "Yes|No"], ["active", "Active", yn(b.active), "select", "Yes|No"]], true); }
   if (kind === "account") { const a = S.accounts.find(x => x.id === id) || { kind: "checking", owner: who() }; const hs = S.holdings.some(h => h.account_id === a.id);
     return editForm(a.id ? a.name : "New account", "budget_accounts", a, [["name", "Nickname (never the account number)", a.name], ...(hs ? [] : [["balance", "Balance now", a.balance, "number"]]),
-      ["kind", "Type", a.kind, "select", "checking|savings|investing|crypto|credit"], ["owner", "Whose", a.owner, "select", "King|Aimee|Joint"], ["note", "Note", a.note]], true); }
+      ["kind", "Type", a.kind, "select", "checking|savings|investing|crypto|credit"], ["owner", "Whose", a.owner, "select", "Josh|Aimee|Joint"], ["note", "Note", a.note]], true); }
   if (kind === "person") { const p = S.people.find(x => x.id === id);
     return editForm(p.name + "'s paycheck", "budget_people", p, [["pay_amount", "Take-home per check", p.pay_amount, "number"], ["tips_per_check", "Tips per check (on top)", p.tips_per_check, "number"],
       ["pay_anchor", "A real payday", p.pay_anchor, "date"], ["pay_days", "Days between checks", p.pay_days, "number"], ["note", "Note", p.note]], false); }
@@ -356,12 +410,15 @@ function edit(kind, id) {
     return editForm(c.id ? c.name : "New category", "budget_categories", c, [["name", "Name", c.name], ["monthly_limit", "Monthly limit (empty = just track)", c.monthly_limit, "number"], ["estimate", "Is the limit a guess", yn(c.estimate), "select", "Yes|No"]], true); }
   if (kind === "goal") { const g = S.goals.find(x => x.id === id);
     return editForm(g.name, "budget_goals", g, [["name", "Name", g.name], ["saved", "Saved so far", g.saved, "number"], ["target", "Target (optional)", g.target, "number"]], false); }
+  if (kind === "holding") return editHolding(S.holdings.find(x => x.id === id));
   if (kind === "home") return editForm("Home", "budget_households", S.hh, [["name", "Name", S.hh.name], ["tithe_pct", "Tithing %", S.hh.tithe_pct, "number"]], false);
 }
 
 /* ---------- events ---------- */
 document.addEventListener("click", async e => {
-  const el = e.target.closest("[data-tab],[data-act],[data-edit],[data-new],[data-filter]"); if (!el) return;
+  const el = e.target.closest("[data-tab],[data-act],[data-edit],[data-new],[data-newinv],[data-filter],[data-real]"); if (!el) return;
+  if (el.dataset.newinv) return editHolding(null, el.dataset.newinv);
+  if (el.dataset.real) return saveReal(el.dataset.real);
   if (el.dataset.tab) { S.tab = el.dataset.tab; render(); scrollTo({ top: 0 }); return; }
   if (el.dataset.edit) return edit(el.dataset.edit, el.dataset.id);
   if (el.dataset.new) return edit(el.dataset.new, null);
@@ -373,7 +430,7 @@ document.addEventListener("click", async e => {
   if (a === "out") { await sb.auth.signOut(); location.hash = ""; showAuth("login"); }
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
-document.addEventListener("visibilitychange", async () => { if (!document.hidden && S.member) { await load(); render(); } });
+document.addEventListener("visibilitychange", async () => { if (!document.hidden && S.member) { await load(); render(); refreshPrices(); } });
 window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS.some(t => t[0] === h) && h !== S.tab) { S.tab = h; render(); } });
 let tt; function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 2200); }
 sb.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT") { S.member = null; } });

@@ -13,7 +13,7 @@
 <title>Budget</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=1">
+<link rel="stylesheet" href="app.css?v=2">
 </head>
 <body>
 <!-- KING_BUDGET v1 (Nov 26 2026): King + Aimee budget. First piece of Aimee's app. -->
@@ -23,7 +23,7 @@
   <div class="authcard">
     <div class="brand"><span class="mark">B</span><span>Budget</span></div>
     <h1 class="serif" id="authTitle">Sign in</h1>
-    <p class="mut" id="authSub">For King and Aimee. Same view, same controls.</p>
+    <p class="mut" id="authSub">Your home budget, together.</p>
     <form id="authForm" autocomplete="on">
       <label class="lbl" for="em">Email</label>
       <input id="em" type="email" autocomplete="email" required>
@@ -36,7 +36,7 @@
     <form id="joinForm" hidden>
       <label class="lbl" for="jn">Your name</label>
       <input id="jn" type="text" autocomplete="given-name" required>
-      <label class="lbl" for="jc">Home code <span class="mut">(King has it)</span></label>
+      <label class="lbl" for="jc">Home code</label>
       <input id="jc" type="text" autocapitalize="characters" required>
       <button class="btn ink wide" type="submit">Join</button>
       <button class="btn ghost wide" id="joinOut" type="button">Use a different account</button>
@@ -67,6 +67,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=1"></script>
+<script src="app.js?v=2"></script>
 </body>
 </html>

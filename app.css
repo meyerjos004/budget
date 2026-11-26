@@ -138,3 +138,13 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 @keyframes fade{from{opacity:0}}@keyframes rise{from{transform:translateY(16px);opacity:0}}
 .toast{animation-name:fade}
 @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+
+/* KING_BUDGET v2 */
+.ic.sym{font-size:11px;font-weight:600;letter-spacing:.02em;color:var(--txt)}
+.realrow{display:grid;grid-template-columns:40px minmax(0,1fr) 140px auto;gap:14px;align-items:center;padding:10px 6px;border-bottom:1px solid var(--line)}
+.realrow:last-child{border-bottom:0}
+.realrow .ic{display:grid;place-items:center;width:40px;height:40px;border-radius:12px;background:var(--panel2);border:1px solid var(--line);color:var(--mut)}
+.realrow .ic svg{width:18px;height:18px}
+.realrow .main{display:grid}.realrow .main b{font-weight:500}.realrow .main small{color:var(--mut);font-size:14px}
+.realin{text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:600px){.realrow{grid-template-columns:40px minmax(0,1fr) auto}.realrow .realin{grid-column:2}.realrow .btn{grid-column:3}}
