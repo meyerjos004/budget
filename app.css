@@ -148,3 +148,5 @@ input:focus,select:focus,textarea:focus{outline:none;border-color:var(--ink);box
 .realrow .main{display:grid}.realrow .main b{font-weight:500}.realrow .main small{color:var(--mut);font-size:14px}
 .realin{text-align:right;font-variant-numeric:tabular-nums}
 @media(max-width:600px){.realrow{grid-template-columns:40px minmax(0,1fr) auto}.realrow .realin{grid-column:2}.realrow .btn{grid-column:3}}
+
+.small{font-size:14px;margin:14px 0 0;text-align:center}

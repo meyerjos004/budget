@@ -23,7 +23,7 @@
 <title>Budget</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="app.css?v=2">
+<link rel="stylesheet" href="app.css?v=3">
 </head>
 <body>
 <!-- KING_BUDGET v1 (Nov 26 2026): King + Aimee budget. First piece of Aimee's app. -->
@@ -36,12 +36,23 @@
     <p class="mut" id="authSub">Your home budget, together.</p>
     <form id="authForm" autocomplete="on">
       <label class="lbl" for="em">Email</label>
-      <input id="em" type="email" autocomplete="email" required>
+      <input id="em" name="email" type="email" autocomplete="username" required>
       <label class="lbl" for="pw">Password</label>
-      <input id="pw" type="password" autocomplete="current-password" minlength="6" required>
+      <input id="pw" name="password" type="password" autocomplete="current-password" minlength="6" required>
       <button class="btn ink wide" id="authGo" type="submit">Sign in</button>
-      <button class="btn ghost wide" id="authSwap" type="button">New here? Create an account</button>
+      <p class="mut small" id="authHint">New here? Open the invite link you were sent.</p>
       <p class="msg" id="authMsg" role="status"></p>
+    </form>
+    <form id="inviteForm" autocomplete="on" hidden>
+      <label class="lbl" for="iname">Your name</label>
+      <input id="iname" name="name" type="text" autocomplete="given-name" required>
+      <label class="lbl" for="iem">Email</label>
+      <input id="iem" name="email" type="email" autocomplete="username" required>
+      <label class="lbl" for="ipw">Make a password <span class="mut">(8+ characters)</span></label>
+      <input id="ipw" name="new-password" type="password" autocomplete="new-password" minlength="8" required>
+      <button class="btn ink wide" type="submit">Create account</button>
+      <button class="btn ghost wide" id="inviteHave" type="button">I already have an account</button>
+      <p class="msg" id="inviteMsg" role="status"></p>
     </form>
     <form id="joinForm" hidden>
       <label class="lbl" for="jn">Your name</label>
@@ -77,6 +88,6 @@
 <div id="toast" class="toast" role="status" hidden></div>
 
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
-<script src="app.js?v=2"></script>
+<script src="app.js?v=3"></script>
 </body>
 </html>
