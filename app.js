@@ -1,4 +1,4 @@
-// KING_BUDGET v3 - Josh + Aimee budget app. Data in TEST Supabase (budget_* tables, household-locked by RLS).
+// KING_BUDGET v4 - Josh + Aimee budget app. Data in TEST Supabase (budget_* tables, household-locked by RLS).
 (() => {
 const SB_URL = "https://cqetawiuvnwkmmcrluxj.supabase.co";
 const SB_KEY = "sb_publishable_lpyZu3BGBfMRHRzEqLmqXw_VbxFAN5U";
@@ -41,62 +41,37 @@ let S = { tab: "home", month: new Date(new Date().getFullYear(), new Date().getM
   people: [], accounts: [], holdings: [], bills: [], cats: [], tx: [], goals: [], members: [] };
 
 /* ---------- auth ---------- */
-// KING_BUDGET v3: invite links (?invite=TOKEN). The token is the home code, so nobody types one,
-// and invited people get an account without a confirm-your-email step (edge function budget-signup).
-let INVITE = null;
-try { const q = new URLSearchParams(location.search).get("invite");
-  if (q && /^[a-z0-9]{20}$/.test(q)) { localStorage.setItem("budgetInvite", q); history.replaceState(null, "", location.pathname + location.hash); }
-  INVITE = localStorage.getItem("budgetInvite"); } catch (e) {}
-const dropInvite = () => { INVITE = null; try { localStorage.removeItem("budgetInvite"); } catch (e) {} };
-function showAuth(step, info) {
-  $("#boot").hidden = true; $("#app").hidden = true; $("#auth").hidden = false;
-  $("#authForm").hidden = step !== "login"; $("#joinForm").hidden = step !== "join"; $("#inviteForm").hidden = step !== "invite";
-  $("#authTitle").textContent = step === "join" ? "Join your home" : step === "invite" ? "You're invited" : "Sign in";
-  $("#authSub").textContent = step === "join" ? "Enter the home code once. After that it opens straight to your budget."
-    : step === "invite" ? "Make an account and you're in. Your home is already linked to this invite." : "Your home budget, together.";
-  $("#authHint").hidden = !!INVITE;
-  if (step === "invite" && info?.name && !$("#iname").value) $("#iname").value = info.name;
-}
+// KING_BUDGET v4: only Josh and Aimee. Join with your name + the home code once; this device keeps its own
+// private login (edge function budget-device), so each phone/computer is told apart. Links can carry
+// ?name=..&code=.. so both boxes fill themselves in.
+const KEY = "budgetDevice";
+const getDev = () => { try { return JSON.parse(localStorage.getItem(KEY) || "null"); } catch (e) { return null; } };
+const setDev = v => { try { v ? localStorage.setItem(KEY, JSON.stringify(v)) : localStorage.removeItem(KEY); } catch (e) {} };
+try { const q = new URLSearchParams(location.search);
+  if (q.get("name") || q.get("code")) { $("#jn").value = (q.get("name") || "").slice(0, 30); $("#jc").value = (q.get("code") || "").toUpperCase().slice(0, 12);
+    history.replaceState(null, "", location.pathname + location.hash); } } catch (e) {}
+function showAuth() { $("#boot").hidden = true; $("#app").hidden = true; $("#auth").hidden = false; }
 $("#authForm").onsubmit = async e => {
-  e.preventDefault(); const m = $("#authMsg"); m.className = "msg"; m.textContent = "One sec...";
-  const r = await sb.auth.signInWithPassword({ email: $("#em").value.trim(), password: $("#pw").value });
-  if (r.error) { m.className = "msg err"; m.textContent = /invalid/i.test(r.error.message) ? "That email and password don't match." : r.error.message; return; }
+  e.preventDefault(); const m = $("#authMsg"); m.className = "msg"; m.textContent = "Opening...";
+  let res = {};
+  try { const r = await fetch(SB_URL + "/functions/v1/budget-device", { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY },
+    body: JSON.stringify({ name: $("#jn").value, code: $("#jc").value, device: (navigator.userAgentData?.platform || navigator.platform || "").slice(0, 40) }) }); res = await r.json(); }
+  catch (x) { res = { error: "Couldn't reach the server. Try again." }; }
+  if (!res.ok) { m.className = "msg err"; m.textContent = res.error || "Something went wrong."; return; }
+  setDev({ email: res.email, password: res.password, name: res.name });
+  const s2 = await sb.auth.signInWithPassword({ email: res.email, password: res.password });
+  if (s2.error) { m.className = "msg err"; m.textContent = s2.error.message; return; }
   m.textContent = ""; start();
 };
-$("#inviteForm").onsubmit = async e => {
-  e.preventDefault(); const m = $("#inviteMsg"); m.className = "msg"; m.textContent = "Setting up your account...";
-  const email = $("#iem").value.trim(), password = $("#ipw").value, name = $("#iname").value.trim();
-  let res = {};
-  try { const r = await fetch(SB_URL + "/functions/v1/budget-signup", { method: "POST", headers: { "Content-Type": "application/json", apikey: SB_KEY },
-    body: JSON.stringify({ token: INVITE, email, password, name }) }); res = await r.json(); } catch (x) { res = { error: "Couldn't reach the server. Try again." }; }
-  if (res.error === "exists") { $("#em").value = email; showAuth("login"); $("#authMsg").textContent = "You already have an account with that email. Sign in and you'll join your home."; return; }
-  if (!res.ok) { m.className = "msg err"; m.textContent = res.error || "Something went wrong."; return; }
-  dropInvite();
-  const s2 = await sb.auth.signInWithPassword({ email, password });
-  if (s2.error) { m.className = "msg err"; m.textContent = s2.error.message; return; }
-  start();
-};
-$("#inviteHave").onclick = () => showAuth("login");
-$("#joinForm").onsubmit = async e => {
-  e.preventDefault(); const m = $("#joinMsg"); m.className = "msg"; m.textContent = "Joining...";
-  const { error } = await sb.rpc("budget_join", { p_code: $("#jc").value, p_name: $("#jn").value.trim() });
-  if (error) { m.className = "msg err"; m.textContent = error.message.includes("match") ? "That code doesn't match. Check it and try again." : error.message; return; }
-  start();
-};
-$("#joinOut").onclick = async () => { await sb.auth.signOut(); showAuth("login"); };
 
 async function start() {
-  const { data: { session } } = await sb.auth.getSession();
-  if (!session) {
-    if (INVITE) { const { data } = await sb.rpc("budget_invite_info", { p_token: INVITE });
-      if (data?.ok) return showAuth("invite", data); dropInvite(); }
-    return showAuth("login");
-  }
+  let { data: { session } } = await sb.auth.getSession();
+  if (!session) { const d = getDev();
+    if (d) { const r = await sb.auth.signInWithPassword({ email: d.email, password: d.password }); session = r.data?.session; if (!session) setDev(null); } }
+  if (!session) return showAuth();
   S.me = session.user;
-  let { data: mem } = await sb.from("budget_members").select("*").eq("user_id", S.me.id).maybeSingle();
-  if (!mem && INVITE) { const { error } = await sb.rpc("budget_accept_invite", { p_token: INVITE, p_name: S.me.user_metadata?.budget_name || "" });
-    dropInvite(); if (!error) ({ data: mem } = await sb.from("budget_members").select("*").eq("user_id", S.me.id).maybeSingle()); }
-  if (!mem) return showAuth("join");
+  const { data: mem } = await sb.from("budget_members").select("*").eq("user_id", S.me.id).maybeSingle();
+  if (!mem) { await sb.auth.signOut(); setDev(null); return showAuth(); }
   S.member = mem;
   await load();
   $("#boot").hidden = true; $("#auth").hidden = true; $("#app").hidden = false;
@@ -335,12 +310,11 @@ function setup() {
   <div class="grid"><section class="card c6"><h2>Paychecks</h2><div class="list">${people}</div></section>
   <section class="card c6"><h2>Spending limits <button class="link" data-new="cat" type="button">Add</button></h2><div class="list">${cats}</div></section>
   <section class="card c6"><h2>Home</h2>
-    <div class="kv"><span class="mut">Home code (backup way to join)</span><b class="num">${esc(S.hh?.invite_code || "")}</b></div>
+    <div class="kv"><span class="mut">Home code</span><b class="num">${esc(S.hh?.invite_code || "")}</b></div>
     <div class="kv"><span class="mut">Tithing</span><button class="link btn ghost" data-edit="home" type="button">${S.hh?.tithe_pct ?? 10}%</button></div>
-    <div class="kv"><span class="mut">Signed in</span><span>${esc(S.member?.display_name || "")} · ${esc(S.me?.email || "")}</span></div>
+    <div class="kv"><span class="mut">Signed in</span><span>${esc(S.member?.display_name || "")} on this device</span></div>
     <div class="kv"><span class="mut">People in this home</span><span>${S.members.map(m => esc(m.display_name)).join(", ")}</span></div>
-    <button class="btn wide" data-act="invite" type="button" style="margin-top:12px">Invite someone</button>
-    <button class="btn wide ghost" data-act="out" type="button" style="margin-top:6px">Sign out</button></section>
+    <button class="btn wide ghost" data-act="out" type="button" style="margin-top:12px">Sign out on this device</button></section>
   <section class="card c6"><h2>Install on your phone</h2><p style="margin:0">iPhone: open this page in Safari, tap Share, then Add to Home Screen. It opens full screen like an app.</p></section></div>`;
 }
 
@@ -440,20 +414,6 @@ function edit(kind, id) {
   if (kind === "home") return editForm("Home", "budget_households", S.hh, [["name", "Name", S.hh.name], ["tithe_pct", "Tithing %", S.hh.tithe_pct, "number"]], false);
 }
 
-// KING_BUDGET v3: make a one-time invite link (the code rides inside it and fills itself in).
-function inviteSheet() {
-  openSheet("Invite someone", `${field("iv_name", "Their name", "")}<p class="mut" style="font-size:14px;margin:10px 0 0">You get a link that works once, for 30 days. They tap it, make an account, and they're in. No code to type.</p>
-    <div id="ivOut"></div><div class="actions"><button class="btn ink" data-go type="button">Make link</button></div>`, b => {
-    $("[data-go]", b).onclick = async () => {
-      const { data, error } = await sb.rpc("budget_create_invite", { p_name: $("#f_iv_name", b).value.trim() });
-      if (error) return toast("Couldn't make it: " + error.message);
-      const url = location.origin + location.pathname + "?invite=" + data;
-      $("#ivOut", b).innerHTML = `<label class="lbl" for="ivLink">Invite link</label><input id="ivLink" readonly value="${esc(url)}">`;
-      const go = $("[data-go]", b); go.textContent = "Copy link";
-      go.onclick = async () => { try { await navigator.clipboard.writeText(url); toast("Copied"); } catch (e) { $("#ivLink", b).select(); toast("Press and hold to copy"); } };
-    };
-  });
-}
 /* ---------- events ---------- */
 document.addEventListener("click", async e => {
   const el = e.target.closest("[data-tab],[data-act],[data-edit],[data-new],[data-newinv],[data-filter],[data-real]"); if (!el) return;
@@ -467,8 +427,7 @@ document.addEventListener("click", async e => {
   if (a === "add") addSpend();
   if (a === "close") closeSheet();
   if (a === "mprev" || a === "mnext") { S.month = new Date(S.month.getFullYear(), S.month.getMonth() + (a === "mnext" ? 1 : -1), 1); await load(); render(); }
-  if (a === "invite") return inviteSheet();
-  if (a === "out") { await sb.auth.signOut(); location.hash = ""; showAuth("login"); }
+  if (a === "out") { await sb.auth.signOut(); setDev(null); location.hash = ""; showAuth(); }
 });
 document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
 document.addEventListener("visibilitychange", async () => { if (!document.hidden && S.member) { await load(); render(); refreshPrices(); } });
