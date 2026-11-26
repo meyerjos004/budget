@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f7f5f0" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#121110" media="(prefers-color-scheme: dark)">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Budget">
+<link rel="manifest" href="manifest.json">
+<link rel="apple-touch-icon" href="icon-180.png">
+<link rel="icon" href="icon.svg">
+<title>Budget</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600&family=Newsreader:opsz,wght@6..72,500&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="app.css?v=1">
+</head>
+<body>
+<!-- KING_BUDGET v1 (Nov 26 2026): King + Aimee budget. First piece of Aimee's app. -->
+<div id="boot" class="boot"><div class="mark">B</div></div>
+
+<section id="auth" class="auth" hidden>
+  <div class="authcard">
+    <div class="brand"><span class="mark">B</span><span>Budget</span></div>
+    <h1 class="serif" id="authTitle">Sign in</h1>
+    <p class="mut" id="authSub">For King and Aimee. Same view, same controls.</p>
+    <form id="authForm" autocomplete="on">
+      <label class="lbl" for="em">Email</label>
+      <input id="em" type="email" autocomplete="email" required>
+      <label class="lbl" for="pw">Password</label>
+      <input id="pw" type="password" autocomplete="current-password" minlength="6" required>
+      <button class="btn ink wide" id="authGo" type="submit">Sign in</button>
+      <button class="btn ghost wide" id="authSwap" type="button">New here? Create an account</button>
+      <p class="msg" id="authMsg" role="status"></p>
+    </form>
+    <form id="joinForm" hidden>
+      <label class="lbl" for="jn">Your name</label>
+      <input id="jn" type="text" autocomplete="given-name" required>
+      <label class="lbl" for="jc">Home code <span class="mut">(King has it)</span></label>
+      <input id="jc" type="text" autocapitalize="characters" required>
+      <button class="btn ink wide" type="submit">Join</button>
+      <button class="btn ghost wide" id="joinOut" type="button">Use a different account</button>
+      <p class="msg" id="joinMsg" role="status"></p>
+    </form>
+  </div>
+</section>
+
+<div id="app" hidden>
+  <header class="mast">
+    <div class="brand"><span class="mark">B</span><span>Budget</span></div>
+    <nav class="tabs" id="tabs"></nav>
+    <button class="btn ink add-top" data-act="add" type="button"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg>Add spending</button>
+  </header>
+  <main id="view" class="view"></main>
+  <nav class="bar" id="bar"></nav>
+  <button class="fab" data-act="add" type="button" aria-label="Add spending"><svg viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></svg></button>
+</div>
+
+<div id="sheet" class="sheet" hidden>
+  <div class="scrim" data-act="close"></div>
+  <div class="panel" role="dialog" aria-modal="true" aria-labelledby="sheetTitle">
+    <div class="grab"></div>
+    <div class="sheethead"><h2 class="serif" id="sheetTitle"></h2><button class="icon" data-act="close" type="button" aria-label="Close"><svg viewBox="0 0 24 24"><path d="M6 6l12 12M18 6L6 18"/></svg></button></div>
+    <div id="sheetBody"></div>
+  </div>
+</div>
+<div id="toast" class="toast" role="status" hidden></div>
+
+<script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2.45.4/dist/umd/supabase.min.js"></script>
+<script src="app.js?v=1"></script>
+</body>
+</html>

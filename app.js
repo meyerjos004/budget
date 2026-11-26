@@ -1,0 +1,381 @@
+// KING_BUDGET v1 - King + Aimee budget app. Data in TEST Supabase (budget_* tables, household-locked by RLS).
+(() => {
+const SB_URL = "https://cqetawiuvnwkmmcrluxj.supabase.co";
+const SB_KEY = "sb_publishable_lpyZu3BGBfMRHRzEqLmqXw_VbxFAN5U";
+const sb = window.supabase.createClient(SB_URL, SB_KEY, { auth: { persistSession: true, autoRefreshToken: true } });
+const $ = (s, r = document) => r.querySelector(s);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const money = (n, d = 0) => (n < 0 ? "-" : "") + "$" + Math.abs(+n || 0).toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+const money2 = n => money(n, Math.abs(n) % 1 ? 2 : 0);
+const ymd = d => d.getFullYear() + "-" + String(d.getMonth() + 1).padStart(2, "0") + "-" + String(d.getDate()).padStart(2, "0");
+const parseD = s => { const [y, m, d] = s.split("-").map(Number); return new Date(y, m - 1, d); };
+const MONTHS = ["January","February","March","April","May","June","July","August","September","October","November","December"];
+const short = d => d.toLocaleDateString("en-US", { month: "short", day: "numeric" });
+const I = {
+  home: '<path d="M4 11l8-7 8 7v8a1 1 0 0 1-1 1h-4v-6H9v6H5a1 1 0 0 1-1-1z"/>',
+  spend: '<path d="M4 7h16v12H4z"/><path d="M4 11h16"/><path d="M8 15h3"/>',
+  bills: '<path d="M7 3h10v18l-2.5-1.5L12 21l-2.5-1.5L7 21z"/><path d="M10 8h4M10 12h4"/>',
+  money: '<path d="M4 18V9M10 18V5M16 18v-7M22 18H2"/>',
+  set: '<circle cx="12" cy="12" r="3"/><path d="M12 2v3M12 19v3M4.2 4.2l2.1 2.1M17.7 17.7l2.1 2.1M2 12h3M19 12h3M4.2 19.8l2.1-2.1M17.7 6.3l2.1-2.1"/>',
+  up: '<path d="M5 12l5 5L20 7"/>', warn: '<path d="M12 4l9 16H3z"/><path d="M12 10v4M12 17v.5"/>',
+  cal: '<rect x="4" y="5" width="16" height="15" rx="2"/><path d="M4 10h16M9 3v4M15 3v4"/>',
+  pay: '<path d="M12 3v18M16 7H10a3 3 0 0 0 0 6h4a3 3 0 0 1 0 6H8"/>',
+  cart: '<path d="M3 4h2l2 12h11l2-8H6"/><circle cx="9" cy="20" r="1"/><circle cx="17" cy="20" r="1"/>',
+  car: '<path d="M5 16l1.5-5h11L19 16"/><rect x="3" y="16" width="18" height="3" rx="1"/><circle cx="7.5" cy="19.5" r=".5"/><circle cx="16.5" cy="19.5" r=".5"/>',
+  food: '<path d="M7 3v8a2 2 0 0 0 2 2v8M11 3v6M7 7h4M17 3c-2 2-2 6 0 8v10"/>',
+  star: '<path d="M12 3l2.6 5.6 6 .7-4.5 4.1 1.2 6L12 16.5 6.7 19.4l1.2-6L3.4 9.3l6-.7z"/>',
+  bag: '<path d="M5 8h14l-1 12H6z"/><path d="M9 8a3 3 0 0 1 6 0"/>',
+  play: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M10 9l5 3-5 3z"/>',
+  plane: '<path d="M2 14l20-8-6 14-3-6z"/>', dot: '<circle cx="12" cy="12" r="3"/>',
+  bank: '<path d="M3 10l9-6 9 6M5 10v8M9 10v8M15 10v8M19 10v8M3 20h18"/>',
+  card: '<rect x="3" y="6" width="18" height="13" rx="2"/><path d="M3 10h18"/>',
+  coin: '<circle cx="12" cy="12" r="8"/><path d="M12 8v8M9.5 10h4a1.5 1.5 0 0 1 0 3h-3a1.5 1.5 0 0 0 0 3H14"/>',
+  house: '<path d="M3 11l9-7 9 7"/><path d="M6 10v10h12V10"/>', plus: '<path d="M12 5v14M5 12h14"/>',
+  left: '<path d="M15 6l-6 6 6 6"/>', right: '<path d="M9 6l6 6-6 6"/>'
+};
+const svg = k => `<svg viewBox="0 0 24 24" aria-hidden="true">${I[k] || I.dot}</svg>`;
+const CAT_IC = { Groceries: "cart", Gas: "car", "Eating out": "food", "Fun money": "star", Shopping: "bag", Entertainment: "play", Travel: "plane" };
+const TABS = [["home", "Home"], ["spend", "Spending"], ["bills", "Bills"], ["money", "Money"], ["set", "Setup"]];
+
+let S = { tab: "home", month: new Date(new Date().getFullYear(), new Date().getMonth(), 1), me: null, member: null, hh: null,
+  people: [], accounts: [], holdings: [], bills: [], cats: [], tx: [], goals: [], members: [] };
+
+/* ---------- auth ---------- */
+let signup = false;
+function showAuth(step) {
+  $("#boot").hidden = true; $("#app").hidden = true; $("#auth").hidden = false;
+  $("#authForm").hidden = step !== "login"; $("#joinForm").hidden = step !== "join";
+  $("#authTitle").textContent = step === "join" ? "Join your home" : signup ? "Create account" : "Sign in";
+  $("#authSub").textContent = step === "join" ? "Enter the home code once. After that it opens straight to your budget." : "For King and Aimee. Same view, same controls.";
+}
+$("#authSwap").onclick = () => { signup = !signup; $("#authGo").textContent = signup ? "Create account" : "Sign in";
+  $("#authSwap").textContent = signup ? "Have an account? Sign in" : "New here? Create an account"; $("#pw").autocomplete = signup ? "new-password" : "current-password"; showAuth("login"); };
+$("#authForm").onsubmit = async e => {
+  e.preventDefault(); const m = $("#authMsg"); m.className = "msg"; m.textContent = "One sec...";
+  const email = $("#em").value.trim(), password = $("#pw").value;
+  const r = signup ? await sb.auth.signUp({ email, password, options: { emailRedirectTo: location.href.split("#")[0] } }) : await sb.auth.signInWithPassword({ email, password });
+  if (r.error) { m.className = "msg err"; m.textContent = r.error.message; return; }
+  if (signup && !r.data.session) { m.textContent = "Check your email for a confirm link, then come back and sign in."; return; }
+  m.textContent = ""; start();
+};
+$("#joinForm").onsubmit = async e => {
+  e.preventDefault(); const m = $("#joinMsg"); m.className = "msg"; m.textContent = "Joining...";
+  const { error } = await sb.rpc("budget_join", { p_code: $("#jc").value, p_name: $("#jn").value.trim() });
+  if (error) { m.className = "msg err"; m.textContent = error.message.includes("match") ? "That code doesn't match. Check it with King." : error.message; return; }
+  start();
+};
+$("#joinOut").onclick = async () => { await sb.auth.signOut(); showAuth("login"); };
+
+async function start() {
+  const { data: { session } } = await sb.auth.getSession();
+  if (!session) return showAuth("login");
+  S.me = session.user;
+  const { data: mem } = await sb.from("budget_members").select("*").eq("user_id", S.me.id).maybeSingle();
+  if (!mem) return showAuth("join");
+  S.member = mem;
+  await load();
+  $("#boot").hidden = true; $("#auth").hidden = true; $("#app").hidden = false;
+  const h = location.hash.slice(1); if (TABS.some(t => t[0] === h)) S.tab = h;
+  render();
+  refreshPrices();
+}
+
+/* ---------- data ---------- */
+async function load() {
+  const q = (t, o = "sort") => sb.from(t).select("*").order(o);
+  const m0 = new Date(S.month.getFullYear(), S.month.getMonth() - 1, 1), m1 = new Date(S.month.getFullYear(), S.month.getMonth() + 1, 1);
+  const r = await Promise.all([
+    sb.from("budget_households").select("*").maybeSingle(), q("budget_people"), q("budget_accounts"), sb.from("budget_holdings").select("*"),
+    q("budget_bills"), q("budget_categories"), q("budget_goals"), sb.from("budget_members").select("user_id,display_name"),
+    sb.from("budget_tx").select("*").gte("day", ymd(m0)).lt("day", ymd(m1)).order("day", { ascending: false }).order("created_at", { ascending: false })
+  ]);
+  const bad = r.find(x => x.error); if (bad) toast("Couldn't load: " + bad.error.message);
+  [S.hh, S.people, S.accounts, S.holdings, S.bills, S.cats, S.goals, S.members, S.tx] = r.map(x => x.data || []);
+}
+async function save(table, row) {
+  const { id, ...rest } = row;
+  const r = id ? await sb.from(table).update(rest).eq("id", id) : await sb.from(table).insert(rest);
+  if (r.error) { toast("Couldn't save: " + r.error.message); return false; }
+  await load(); render(); return true;
+}
+async function del(table, id) {
+  const r = await sb.from(table).delete().eq("id", id);
+  if (r.error) { toast("Couldn't delete: " + r.error.message); return false; }
+  await load(); render(); return true;
+}
+async function refreshPrices() {
+  const crypto = S.holdings.filter(h => h.kind === "crypto"); let changed = false;
+  await Promise.all(crypto.map(async h => {
+    try {
+      const j = await (await fetch(`https://api.coinbase.com/v2/prices/${encodeURIComponent(h.symbol)}-USD/spot`)).json();
+      const p = +j?.data?.amount; if (p > 0) { h.price = p; h.price_at = new Date().toISOString(); changed = true;
+        sb.from("budget_holdings").update({ price: p, price_at: h.price_at }).eq("id", h.id).then(() => {}); }
+    } catch (e) {}
+  }));
+  if (changed && S.tab === "money") render();
+}
+
+/* ---------- math ---------- */
+const checkAmt = p => (+p.pay_amount || 0) + (+p.tips_per_check || 0);
+function paydays(p, from, to) { // [from, to)
+  if (!p.pay_anchor) return [];
+  const a = parseD(p.pay_anchor), step = (p.pay_days || 14) * 864e5, out = [];
+  let k = Math.ceil((from - a) / step), d = new Date(a.getTime() + k * step);
+  while (d < to) { if (d >= from) out.push(new Date(d.getFullYear(), d.getMonth(), d.getDate())); d = new Date(d.getTime() + step); }
+  return out;
+}
+const billMonthly = b => !b.active ? 0 : b.freq === "yearly" ? (+b.amount || 0) / 12 : (+b.amount || 0);
+function billDates(b, from, to) {
+  if (!b.active || !b.due_day) return [];
+  const out = [];
+  for (let d = new Date(from.getFullYear(), from.getMonth(), 1); d < to; d = new Date(d.getFullYear(), d.getMonth() + 1, 1)) {
+    if (b.freq === "yearly" && d.getMonth() + 1 !== b.due_month) continue;
+    const last = new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate();
+    const due = new Date(d.getFullYear(), d.getMonth(), Math.min(b.due_day, last));
+    if (due >= from && due < to) out.push(due);
+  }
+  return out;
+}
+function monthMath(m = S.month) {
+  const from = new Date(m.getFullYear(), m.getMonth(), 1), to = new Date(m.getFullYear(), m.getMonth() + 1, 1);
+  const days = Math.round((to - from) / 864e5), today = new Date(), isNow = today >= from && today < to;
+  const dayN = isNow ? today.getDate() : today < from ? 0 : days, pace = dayN / days;
+  const checks = S.people.map(p => ({ p, dates: paydays(p, from, to) }));
+  const payIncome = checks.reduce((s, c) => s + c.dates.length * checkAmt(c.p), 0);
+  const inMonth = S.tx.filter(t => { const d = parseD(t.day); return d >= from && d < to; });
+  const extraIncome = inMonth.filter(t => t.kind === "income").reduce((s, t) => s + +t.amount, 0);
+  const income = payIncome + extraIncome;
+  const tithe = income * ((S.hh?.tithe_pct ?? 10) / 100);
+  const bills = S.bills.reduce((s, b) => s + billMonthly(b), 0);
+  const spends = inMonth.filter(t => t.kind === "spend");
+  const spent = spends.reduce((s, t) => s + +t.amount, 0);
+  const byCat = {}; spends.forEach(t => byCat[t.category || "Other"] = (byCat[t.category || "Other"] || 0) + +t.amount);
+  const planned = S.cats.reduce((s, c) => s + (+c.monthly_limit || 0), 0);
+  const left = income - tithe - bills - spent;
+  const willSave = income - tithe - bills - Math.max(planned, spent);
+  const budgetNow = planned * pace;
+  const state = spent <= budgetNow * 1.05 + 1 ? "on" : spent <= budgetNow * 1.25 ? "close" : "off";
+  return { from, to, days, dayN, pace, isNow, checks, payIncome, extraIncome, income, tithe, bills, spent, byCat, planned, left, willSave, state, spends };
+}
+
+/* ---------- render ---------- */
+function render() {
+  const tabs = TABS.map(([k, n]) => `<button class="tab${S.tab === k ? " on" : ""}" data-tab="${k}" type="button">${svg(k)}<span>${n}</span></button>`).join("");
+  $("#tabs").innerHTML = tabs; $("#bar").innerHTML = tabs;
+  $("#view").innerHTML = ({ home, spend, bills, money: moneyView, set: setup })[S.tab]();
+  if (history.replaceState) history.replaceState(null, "", "#" + S.tab);
+  requestAnimationFrame(() => document.querySelectorAll(".meter b[data-w]").forEach(b => b.style.width = b.dataset.w));
+}
+const monthNav = () => `<div class="month"><button class="icon" data-act="mprev" type="button" aria-label="Previous month">${svg("left")}</button><b>${MONTHS[S.month.getMonth()]} ${S.month.getFullYear()}</b><button class="icon" data-act="mnext" type="button" aria-label="Next month">${svg("right")}</button></div>`;
+const meter = (v, max, pace) => { const pct = max > 0 ? Math.min(100, v / max * 100) : 0;
+  return `<div class="meter"><b class="${max > 0 && v > max ? "over" : ""}" style="width:0" data-w="${pct.toFixed(1)}%"></b>${pace != null && max > 0 ? `<span class="pace" style="left:${(pace * 100).toFixed(1)}%"></span>` : ""}</div>`; };
+
+function home() {
+  const M = monthMath(), st = { on: ["On track", "up"], close: ["Close to the line", "warn"], off: ["Over pace", "dn"] }[M.state];
+  const now = new Date(), in14 = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 15), today0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const up = [];
+  S.bills.forEach(b => billDates(b, today0, in14).forEach(d => up.push({ d, t: "bill", b })));
+  S.people.forEach(p => paydays(p, today0, in14).forEach(d => up.push({ d, t: "pay", p })));
+  up.sort((a, b) => a.d - b.d);
+  const cats = S.cats.map(c => ({ c, v: M.byCat[c.name] || 0 }));
+  const habits = [];
+  cats.forEach(({ c, v }) => { if (!c.monthly_limit) return; const lim = +c.monthly_limit, exp = lim * M.pace;
+    if (v > lim) habits.push(["dn", "warn", `${c.name} is over its ${money(lim)} limit by ${money(v - lim)}.`]);
+    else if (M.dayN > 3 && v > exp * 1.15) habits.push(["warn", "warn", `${c.name} is running ahead: ${money(v)} spent, ${money(exp)} would be on pace.`]);
+    else if (M.dayN > 3) habits.push(["up", "up", `${c.name} is under pace: ${money(v)} of ${money(lim)}.`]); });
+  const wk = new Date(today0.getTime() - 6 * 864e5), wkTx = S.tx.filter(t => t.kind === "spend" && parseD(t.day) >= wk);
+  const wkSum = wkTx.reduce((s, t) => s + +t.amount, 0), wkBudget = M.planned * 7 / M.days;
+  const wkTop = Object.entries(wkTx.reduce((o, t) => (o[t.category || "Other"] = (o[t.category || "Other"] || 0) + +t.amount, o), {})).sort((a, b) => b[1] - a[1])[0];
+  const habitHtml = habits.length ? habits.sort((a, b) => ["dn", "warn", "up"].indexOf(a[0]) - ["dn", "warn", "up"].indexOf(b[0])).slice(0, 5)
+    .map(([cl, ic, t]) => `<div class="habit"><span class="${cl}">${svg(ic)}</span><span>${esc(t)}</span></div>`).join("") : `<p class="empty">Add a few purchases and this fills in with what you're doing well and what to watch.</p>`;
+  return `
+  <div class="pagehead"><div><h1>${M.isNow ? "This month" : MONTHS[S.month.getMonth()]}</h1><p>${M.isNow ? `Day ${M.dayN} of ${M.days}` : ""}</p></div>${monthNav()}</div>
+  <div class="grid">
+    <section class="card c12"><div class="hero">
+      <div><span class="status ${st[1]}"><i></i>${st[0]}</span>
+        <div class="big serif">${money(M.left)}</div>
+        <p class="sub">left this month after tithing, bills and what you've spent so far. If you stay inside your limits you'll have about <b class="num">${money(M.willSave)}</b> to save and invest.</p></div>
+      <div class="flow">
+        <div class="flowrow"><span>Coming in (${M.checks.reduce((s, c) => s + c.dates.length, 0)} paychecks${M.extraIncome ? " + extra" : ""})</span><span class="num">${money(M.income)}</span></div>
+        <div class="flowrow"><span>Tithing ${S.hh?.tithe_pct ?? 10}%</span><span class="num">-${money(M.tithe)}</span></div>
+        <div class="flowrow"><span>Bills</span><span class="num">-${money(M.bills)}</span></div>
+        <div class="flowrow"><span>Spent so far</span><span class="num">-${money(M.spent)}</span></div>
+        <div class="flowrow"><span>Left</span><span class="num">${money(M.left)}</span></div>
+      </div></div></section>
+    <section class="card c7"><h2>Spending limits <button class="link" data-tab="set" type="button">Edit</button></h2>
+      ${cats.filter(x => x.c.monthly_limit || x.v).map(({ c, v }) => `<div class="cat"><div class="top"><b>${esc(c.name)}${c.estimate ? '<span class="tag">estimate</span>' : ""}</b><span class="num">${money(v)}${c.monthly_limit ? " of " + money(c.monthly_limit) : ""}</span></div>${meter(v, +c.monthly_limit || 0, M.isNow ? M.pace : null)}</div>`).join("")}
+      <p class="mut" style="font-size:14px;margin:12px 0 0">The thin line is where you'd be if you spread the limit evenly over the month.</p></section>
+    <section class="card c5"><h2>Next two weeks</h2><div class="list">
+      ${up.length ? up.slice(0, 9).map(u => u.t === "pay" ? `<div class="item"><span class="ic up">${svg("pay")}</span><span class="main"><b>${esc(u.p.name)} gets paid</b><small>${short(u.d)}</small></span><span class="amt num up">+${money(checkAmt(u.p))}</span></div>`
+        : `<button class="item" data-edit="bill" data-id="${u.b.id}" type="button"><span class="ic">${svg("bills")}</span><span class="main"><b>${esc(u.b.name)}</b><small>${short(u.d)} · ${esc(u.b.payer || "")}${u.b.autopay ? " · autopay" : ""}</small></span><span class="amt num">${money2(u.b.amount)}</span></button>`).join("") : '<p class="empty">Nothing due in the next two weeks.</p>'}
+    </div></section>
+    <section class="card c6"><h2>How you're doing</h2><div class="habits">${habitHtml}</div></section>
+    <section class="card c6"><h2>Last 7 days</h2>
+      <div class="kv"><span class="mut">Spent</span><b class="num">${money(wkSum)}</b></div>
+      <div class="kv"><span class="mut">Weekly share of your limits</span><b class="num">${money(wkBudget)}</b></div>
+      <div class="kv"><span class="mut">Biggest category</span><b>${wkTop ? esc(wkTop[0]) + " · " + money(wkTop[1]) : "None yet"}</b></div>
+      ${meter(wkSum, wkBudget)}
+    </section>
+    <section class="card c12"><h2>Paycheck plan</h2>${payPlan()}</section>
+  </div>`;
+}
+function payPlan() {
+  const now = new Date(), t0 = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  return `<div class="grid">${S.people.map(p => {
+    const next = paydays(p, t0, new Date(t0.getTime() + 15 * 864e5))[0]; if (!next) return "";
+    const after = new Date(next.getTime() + (p.pay_days || 14) * 864e5), amt = checkAmt(p);
+    const due = S.bills.filter(b => (b.payer === p.name) || (b.payer === "Joint" && p.sort === 0)).reduce((s, b) => s + billDates(b, next, after).reduce(x => x + +b.amount, 0), 0);
+    const tithe = amt * ((S.hh?.tithe_pct ?? 10) / 100), fun = 50, rest = Math.max(0, amt - tithe - due - fun);
+    return `<div class="c6"><div class="kv"><b>${esc(p.name)} · ${short(next)}</b><b class="num">${money(amt)}</b></div>
+      <div class="flowrow"><span>Tithing</span><span class="num">${money(tithe)}</span></div>
+      <div class="flowrow"><span>Bills due before the next check</span><span class="num">${money(due)}</span></div>
+      <div class="flowrow"><span>Free money</span><span class="num">${money(fun)}</span></div>
+      <div class="flowrow"><span>To savings (about ${money(rest * .2)} of it to investing)</span><span class="num">${money(rest)}</span></div></div>`;
+  }).join("")}</div><p class="mut" style="font-size:14px;margin:10px 0 0">Follows your order: tithing first, bills, a little free money, then the rest to the Robinhood pool with about 20% invested.</p>`;
+}
+
+function spend() {
+  const M = monthMath(); const f = S.filter || "";
+  const list = M.spends.concat(S.tx.filter(t => t.kind === "income" && parseD(t.day) >= M.from && parseD(t.day) < M.to)).filter(t => !f || t.category === f).sort((a, b) => b.day.localeCompare(a.day));
+  let last = "", rows = "";
+  list.forEach(t => { if (t.day !== last) { last = t.day; rows += `<div class="day">${parseD(t.day).toLocaleDateString("en-US", { weekday: "long", month: "short", day: "numeric" })}</div>`; }
+    rows += `<button class="item" data-edit="tx" data-id="${t.id}" type="button"><span class="ic ${t.kind === "income" ? "up" : ""}">${svg(t.kind === "income" ? "pay" : CAT_IC[t.category] || "dot")}</span><span class="main"><b>${esc(t.note || t.category || "Spending")}</b><small>${esc(t.kind === "income" ? "Extra income" : t.category || "")}${t.who ? " · " + esc(t.who) : ""}</small></span><span class="amt num ${t.kind === "income" ? "up" : ""}">${t.kind === "income" ? "+" : ""}${money2(t.amount)}</span></button>`; });
+  return `<div class="pagehead"><div><h1>Spending</h1><p>${money(M.spent)} spent in ${MONTHS[S.month.getMonth()]}</p></div>${monthNav()}</div>
+  <div class="card"><div class="chips" style="margin-bottom:8px"><button class="chip${!f ? " on" : ""}" data-filter="" type="button">All</button>${S.cats.map(c => `<button class="chip${f === c.name ? " on" : ""}" data-filter="${esc(c.name)}" type="button">${esc(c.name)}</button>`).join("")}</div>
+  <div class="list">${rows || `<p class="empty">Nothing here yet. Tap Add spending each time you buy something; it takes five seconds.</p>`}</div></div>`;
+}
+
+function bills() {
+  const mo = S.bills.filter(b => b.freq === "monthly"), yr = S.bills.filter(b => b.freq === "yearly");
+  const tot = S.bills.reduce((s, b) => s + billMonthly(b), 0);
+  const row = b => `<button class="item" data-edit="bill" data-id="${b.id}" type="button"><span class="ic">${svg(/insurance/i.test(b.name) ? "car" : /rent/i.test(b.name) ? "house" : "bills")}</span><span class="main"><b>${esc(b.name)}${b.estimate ? '<span class="tag">estimate</span>' : ""}${!b.active ? '<span class="tag">paused</span>' : ""}</b><small>${b.due_day ? (b.freq === "yearly" ? MONTHS[(b.due_month || 1) - 1] + " " + b.due_day : "Due the " + ord(b.due_day)) : "Due date not set"} · ${esc(b.payer || "")}${b.account ? " · " + esc(b.account) : ""}${b.autopay ? " · autopay" : ""}</small></span><span class="amt num">${money2(b.amount)}${b.freq === "yearly" ? "/yr" : ""}</span></button>`;
+  return `<div class="pagehead"><div><h1>Bills</h1><p>${money(tot)} a month, with yearly bills set aside a little each month</p></div><button class="btn" data-new="bill" type="button">${svg("plus")}Add bill</button></div>
+  <div class="grid"><section class="card c7"><h2>Every month</h2><div class="list">${mo.map(row).join("")}</div></section>
+  <section class="card c5"><h2>Once a year</h2><div class="list">${yr.map(row).join("") || '<p class="empty">None.</p>'}</div>
+  <p class="mut" style="font-size:14px">Set aside ${money(yr.reduce((s, b) => s + (+b.amount || 0), 0) / 12)} a month so these never surprise you.</p></section></div>`;
+}
+const ord = n => n + (["th", "st", "nd", "rd"][(n % 100 - 20) % 10] || ["th", "st", "nd", "rd"][n % 100] || "th");
+
+function moneyView() {
+  const hv = a => S.holdings.filter(h => h.account_id === a.id).reduce((s, h) => s + (+h.qty || 0) * (+h.price || 0), 0);
+  const val = a => S.holdings.some(h => h.account_id === a.id) ? hv(a) : +a.balance || 0;
+  const total = S.accounts.reduce((s, a) => s + val(a), 0);
+  const kinds = [["checking", "Cash"], ["savings", "Savings"], ["investing", "Investing"], ["crypto", "Crypto"], ["credit", "Credit cards"]];
+  const ic = { checking: "bank", savings: "bank", investing: "money", crypto: "coin", credit: "card" };
+  const g = S.goals[0];
+  return `<div class="pagehead"><div><h1>Money</h1><p>Everything you two have, in one place</p></div><button class="btn" data-new="account" type="button">${svg("plus")}Add account</button></div>
+  <div class="grid"><section class="card c12"><h2>Net worth</h2><div class="nw serif">${money(total)}</div><p class="mut" style="margin:0">Crypto prices update live when you open the app. Tap any account to update its balance.</p></section>
+  ${kinds.map(([k, n]) => { const as = S.accounts.filter(a => a.kind === k); if (!as.length) return "";
+    return `<section class="card c6"><h2>${n}<span class="num" style="letter-spacing:0">${money(as.reduce((s, a) => s + val(a), 0))}</span></h2><div class="list">${as.map(a => {
+      const hs = S.holdings.filter(h => h.account_id === a.id);
+      const sub = hs.length ? hs.map(h => `${(+h.qty).toLocaleString()} ${esc(h.symbol)} at ${money(+h.price, h.price < 1 ? 4 : 2)}`).join(" · ") : esc(a.note || "");
+      return `<button class="item" data-edit="account" data-id="${a.id}" type="button"><span class="ic">${svg(ic[k])}</span><span class="main"><b>${esc(a.name)} <span class="tag">${esc(a.owner || "")}</span></b><small>${sub}</small></span><span class="amt num ${val(a) < 0 ? "dn" : ""}">${money(val(a))}</span></button>`; }).join("")}</div></section>`; }).join("")}
+  ${g ? `<section class="card c12"><h2>${esc(g.name)} <button class="link" data-edit="goal" data-id="${g.id}" type="button">Update</button></h2>
+    <div class="kv"><span class="serif" style="font-size:32px">${money(g.saved)}</span><span class="mut">${g.target ? "of " + money(g.target) : "No target yet. Set one when you know the price range."}</span></div>${g.target ? meter(+g.saved, +g.target) : ""}</section>` : ""}
+  </div>`;
+}
+
+function setup() {
+  const people = S.people.map(p => { const mo = checkAmt(p) * 26 / 12;
+    return `<button class="item" data-edit="person" data-id="${p.id}" type="button"><span class="ic">${svg("pay")}</span><span class="main"><b>${esc(p.name)}</b><small>${money(p.pay_amount)} a check${+p.tips_per_check ? " + about " + money(p.tips_per_check) + " tips" : ""} · every ${p.pay_days} days from ${p.pay_anchor ? short(parseD(p.pay_anchor)) : "?"}</small></span><span class="amt num">${money(mo)}/mo</span></button>`; }).join("");
+  const cats = S.cats.map(c => `<button class="item" data-edit="cat" data-id="${c.id}" type="button"><span class="ic">${svg(CAT_IC[c.name] || "dot")}</span><span class="main"><b>${esc(c.name)}${c.estimate ? '<span class="tag">estimate</span>' : ""}</b><small>${c.monthly_limit ? "Limit " + money(c.monthly_limit) + " a month" : "No limit, just tracked"}</small></span></button>`).join("");
+  return `<div class="pagehead"><div><h1>Setup</h1><p>Paychecks, limits and your home</p></div></div>
+  <div class="grid"><section class="card c6"><h2>Paychecks</h2><div class="list">${people}</div></section>
+  <section class="card c6"><h2>Spending limits <button class="link" data-new="cat" type="button">Add</button></h2><div class="list">${cats}</div></section>
+  <section class="card c6"><h2>Home</h2>
+    <div class="kv"><span class="mut">Home code (for Aimee to join)</span><b class="num">${esc(S.hh?.invite_code || "")}</b></div>
+    <div class="kv"><span class="mut">Tithing</span><button class="link btn ghost" data-edit="home" type="button">${S.hh?.tithe_pct ?? 10}%</button></div>
+    <div class="kv"><span class="mut">Signed in</span><span>${esc(S.member?.display_name || "")} · ${esc(S.me?.email || "")}</span></div>
+    <div class="kv"><span class="mut">People in this home</span><span>${S.members.map(m => esc(m.display_name)).join(", ")}</span></div>
+    <button class="btn wide" data-act="out" type="button" style="margin-top:12px">Sign out</button></section>
+  <section class="card c6"><h2>Install on your phone</h2><p style="margin:0">iPhone: open this page in Safari, tap Share, then Add to Home Screen. It opens full screen like an app.</p></section></div>`;
+}
+
+/* ---------- sheets ---------- */
+function openSheet(title, html, onReady) {
+  $("#sheetTitle").textContent = title; $("#sheetBody").innerHTML = html; $("#sheet").hidden = false;
+  onReady && onReady($("#sheetBody"));
+  setTimeout(() => { const f = $("#sheetBody [autofocus]") || $("#sheetBody input"); f && f.focus(); }, 60);
+}
+const closeSheet = () => { $("#sheet").hidden = true; $("#sheetBody").innerHTML = ""; };
+const field = (k, label, v, type = "text", extra = "") => `<label class="lbl" for="f_${k}">${label}</label>` + (type === "select"
+  ? `<select id="f_${k}" name="${k}">${extra.split("|").map(o => `<option${String(v ?? "") === o ? " selected" : ""}>${esc(o)}</option>`).join("")}</select>`
+  : `<input id="f_${k}" name="${k}" type="${type}" ${type === "number" ? 'inputmode="decimal" step="any"' : ""} value="${esc(v ?? "")}" ${extra}>`);
+const who = () => (S.member?.display_name || "").toLowerCase().startsWith("a") ? "Aimee" : "King";
+
+function addSpend(t) {
+  const isNew = !t; t = t || { kind: "spend", day: ymd(new Date()), who: who(), category: "" };
+  openSheet(isNew ? "Add spending" : t.kind === "income" ? "Extra income" : "Spending", `
+    <div class="chips" style="justify-content:center;margin:8px 0"><button class="chip${t.kind === "spend" ? " on" : ""}" data-kind="spend" type="button">Spent</button><button class="chip${t.kind === "income" ? " on" : ""}" data-kind="income" type="button">Extra income</button></div>
+    <input class="amountin" id="amt" inputmode="decimal" placeholder="$0" value="${t.amount ? esc(t.amount) : ""}" aria-label="Amount" autofocus>
+    <div id="catWrap"><label class="lbl">Category</label><div class="chips" id="catChips">${S.cats.map(c => `<button class="chip${t.category === c.name ? " on" : ""}" data-cat="${esc(c.name)}" type="button">${esc(c.name)}</button>`).join("")}</div></div>
+    ${field("note", "What was it <span class='mut'>(optional)</span>", t.note)}
+    <div class="row2"><div>${field("who", "Who", t.who, "select", "King|Aimee|Both")}</div><div>${field("day", "Date", t.day, "date")}</div></div>
+    <div class="actions">${isNew ? "" : '<button class="btn danger" data-del type="button">Delete</button>'}<button class="btn ink" data-go type="button">${isNew ? "Add" : "Save"}</button></div>`, b => {
+    let kind = t.kind, cat = t.category;
+    const sync = () => { b.querySelectorAll("[data-kind]").forEach(x => x.classList.toggle("on", x.dataset.kind === kind)); $("#catWrap", b).hidden = kind === "income"; };
+    sync();
+    b.querySelectorAll("[data-kind]").forEach(x => x.onclick = () => { kind = x.dataset.kind; sync(); });
+    b.querySelectorAll("[data-cat]").forEach(x => x.onclick = () => { cat = x.dataset.cat; b.querySelectorAll("[data-cat]").forEach(y => y.classList.toggle("on", y === x)); });
+    $("#amt", b).oninput = e => { e.target.value = e.target.value.replace(/[^0-9.]/g, ""); };
+    const go = async () => { const amount = parseFloat($("#amt", b).value);
+      if (!(amount > 0)) { toast("Type an amount first"); return; }
+      if (kind === "spend" && !cat) { toast("Pick a category"); return; }
+      const row = { id: t.id, kind, amount, category: kind === "spend" ? cat : null, note: $("#f_note", b).value.trim() || null, who: $("#f_who", b).value, day: $("#f_day", b).value || ymd(new Date()) };
+      if (await save("budget_tx", row)) { closeSheet(); toast(isNew ? "Added" : "Saved"); } };
+    $("[data-go]", b).onclick = go; $("#amt", b).onkeydown = e => { if (e.key === "Enter") go(); };
+    const d = $("[data-del]", b); if (d) d.onclick = async () => { if (await del("budget_tx", t.id)) { closeSheet(); toast("Deleted"); } };
+  });
+}
+function editForm(title, table, row, fields, canDelete) {
+  openSheet(title, fields.map(f => field(...f)).join("") + `<div class="actions">${canDelete && row.id ? '<button class="btn danger" data-del type="button">Delete</button>' : ""}<button class="btn ink" data-go type="button">Save</button></div>`, b => {
+    $("[data-go]", b).onclick = async () => {
+      const out = { id: row.id };
+      fields.forEach(([k, , , type]) => { const v = $("#f_" + k, b).value;
+        out[k] = type === "number" ? (v === "" ? null : parseFloat(v)) : type === "select" && (v === "Yes" || v === "No") ? v === "Yes" : (v === "" ? null : v); });
+      if (table === "budget_accounts") out.updated_at = new Date().toISOString();
+      if (await save(table, out)) { closeSheet(); toast("Saved"); }
+    };
+    const d = $("[data-del]", b); if (d) d.onclick = async () => { if (await del(table, row.id)) { closeSheet(); toast("Deleted"); } };
+  });
+}
+const yn = v => v ? "Yes" : "No";
+function edit(kind, id) {
+  if (kind === "tx") return addSpend(S.tx.find(t => t.id === id));
+  if (kind === "bill") { const b = S.bills.find(x => x.id === id) || { freq: "monthly", active: true, payer: who() };
+    return editForm(b.id ? b.name : "New bill", "budget_bills", b, [["name", "Name", b.name], ["amount", "Amount", b.amount, "number"], ["freq", "How often", b.freq, "select", "monthly|yearly"],
+      ["due_day", "Due day of the month", b.due_day, "number"], ["due_month", "Due month (yearly bills, 1-12)", b.due_month, "number"], ["payer", "Who pays", b.payer, "select", "King|Aimee|Joint"],
+      ["account", "Paid from", b.account], ["autopay", "Autopay", yn(b.autopay), "select", "Yes|No"], ["estimate", "Is this a guess", yn(b.estimate), "select", "Yes|No"], ["active", "Active", yn(b.active), "select", "Yes|No"]], true); }
+  if (kind === "account") { const a = S.accounts.find(x => x.id === id) || { kind: "checking", owner: who() }; const hs = S.holdings.some(h => h.account_id === a.id);
+    return editForm(a.id ? a.name : "New account", "budget_accounts", a, [["name", "Nickname (never the account number)", a.name], ...(hs ? [] : [["balance", "Balance now", a.balance, "number"]]),
+      ["kind", "Type", a.kind, "select", "checking|savings|investing|crypto|credit"], ["owner", "Whose", a.owner, "select", "King|Aimee|Joint"], ["note", "Note", a.note]], true); }
+  if (kind === "person") { const p = S.people.find(x => x.id === id);
+    return editForm(p.name + "'s paycheck", "budget_people", p, [["pay_amount", "Take-home per check", p.pay_amount, "number"], ["tips_per_check", "Tips per check (on top)", p.tips_per_check, "number"],
+      ["pay_anchor", "A real payday", p.pay_anchor, "date"], ["pay_days", "Days between checks", p.pay_days, "number"], ["note", "Note", p.note]], false); }
+  if (kind === "cat") { const c = S.cats.find(x => x.id === id) || { sort: S.cats.length };
+    return editForm(c.id ? c.name : "New category", "budget_categories", c, [["name", "Name", c.name], ["monthly_limit", "Monthly limit (empty = just track)", c.monthly_limit, "number"], ["estimate", "Is the limit a guess", yn(c.estimate), "select", "Yes|No"]], true); }
+  if (kind === "goal") { const g = S.goals.find(x => x.id === id);
+    return editForm(g.name, "budget_goals", g, [["name", "Name", g.name], ["saved", "Saved so far", g.saved, "number"], ["target", "Target (optional)", g.target, "number"]], false); }
+  if (kind === "home") return editForm("Home", "budget_households", S.hh, [["name", "Name", S.hh.name], ["tithe_pct", "Tithing %", S.hh.tithe_pct, "number"]], false);
+}
+
+/* ---------- events ---------- */
+document.addEventListener("click", async e => {
+  const el = e.target.closest("[data-tab],[data-act],[data-edit],[data-new],[data-filter]"); if (!el) return;
+  if (el.dataset.tab) { S.tab = el.dataset.tab; render(); scrollTo({ top: 0 }); return; }
+  if (el.dataset.edit) return edit(el.dataset.edit, el.dataset.id);
+  if (el.dataset.new) return edit(el.dataset.new, null);
+  if (el.dataset.filter !== undefined) { S.filter = el.dataset.filter; render(); return; }
+  const a = el.dataset.act;
+  if (a === "add") addSpend();
+  if (a === "close") closeSheet();
+  if (a === "mprev" || a === "mnext") { S.month = new Date(S.month.getFullYear(), S.month.getMonth() + (a === "mnext" ? 1 : -1), 1); await load(); render(); }
+  if (a === "out") { await sb.auth.signOut(); location.hash = ""; showAuth("login"); }
+});
+document.addEventListener("keydown", e => { if (e.key === "Escape" && !$("#sheet").hidden) closeSheet(); });
+document.addEventListener("visibilitychange", async () => { if (!document.hidden && S.member) { await load(); render(); } });
+window.addEventListener("hashchange", () => { const h = location.hash.slice(1); if (TABS.some(t => t[0] === h) && h !== S.tab) { S.tab = h; render(); } });
+let tt; function toast(m) { const t = $("#toast"); t.textContent = m; t.hidden = false; clearTimeout(tt); tt = setTimeout(() => t.hidden = true, 2200); }
+sb.auth.onAuthStateChange(ev => { if (ev === "SIGNED_OUT") { S.member = null; } });
+start();
+})();
