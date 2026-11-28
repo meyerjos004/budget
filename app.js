@@ -118,12 +118,19 @@ async function refreshPrices() {
 
 /* ---------- math ---------- */
 const checkAmt = p => (+p.pay_amount || 0) + (+p.tips_per_check || 0);
+// KING_BUDGET v5: pay_moves {"scheduled date": "real date"} handles a check that came early or late (holidays).
 function paydays(p, from, to) { // [from, to)
   if (!p.pay_anchor) return [];
-  const a = parseD(p.pay_anchor), step = (p.pay_days || 14) * 864e5, out = [];
-  let k = Math.ceil((from - a) / step), d = new Date(a.getTime() + k * step);
-  while (d < to) { if (d >= from) out.push(new Date(d.getFullYear(), d.getMonth(), d.getDate())); d = new Date(d.getTime() + step); }
-  return out;
+  const a = parseD(p.pay_anchor), step = (p.pay_days || 14) * 864e5, moves = p.pay_moves || {}, out = [];
+  const f0 = new Date(from.getTime() - 15 * 864e5), t0 = new Date(to.getTime() + 15 * 864e5);
+  let k = Math.ceil((f0 - a) / step), d = new Date(a.getTime() + k * step);
+  while (d < t0) {
+    let real = new Date(d.getFullYear(), d.getMonth(), d.getDate() + (d.getHours() > 12 ? 1 : 0));
+    const mv = moves[ymd(real)]; if (mv) real = parseD(mv);
+    if (real >= from && real < to) out.push(real);
+    d = new Date(d.getTime() + step);
+  }
+  return out.sort((x, y) => x - y);
 }
 const billMonthly = b => !b.active ? 0 : b.freq === "yearly" ? (+b.amount || 0) / 12 : (+b.amount || 0);
 function billDates(b, from, to) {
