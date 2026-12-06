@@ -105,8 +105,14 @@ function setRing(el,p){ const pos=el.querySelector('.rpos'),neg=el.querySelector
 function miniRing(p,size,color,label){ const sw=size>60?7:5, r=(size-sw)/2, c=2*Math.PI*r, h=size/2; return '<span style="position:relative;display:inline-block;width:'+size+'px;height:'+size+'px;flex:0 0 auto"><svg width="'+size+'" height="'+size+'"><circle cx="'+h+'" cy="'+h+'" r="'+r+'" fill="none" stroke="var(--line)" stroke-width="'+sw+'"/><circle cx="'+h+'" cy="'+h+'" r="'+r+'" fill="none" stroke="'+(color||'var(--acc)')+'" stroke-width="'+sw+'" stroke-linecap="round" stroke-dasharray="'+c+'" stroke-dashoffset="'+c*(1-Math.max(0,Math.min(1,p)))+'" transform="rotate(-90 '+h+' '+h+')"/></svg>'+(label?'<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 '+(size>60?13:11)+'px Hanken Grotesk">'+label+'</span>':'')+'</span>'; }
 // ---------- sounds (decided set; delete is silent)
 const SFX={roll:'sounds/roll-678254.mp3',add:'sounds/add-151796.mp3',income:'sounds/income-209578.mp3',error:'sounds/error-339437.mp3',snap:'sounds/snap-740253.mp3',sheet:'sounds/sheet-571581.mp3',menu:'sounds/menu-878245.mp3',goal:'sounds/goal-878435.mp3'};
-const AC={}; let lastSfx={};
-function sfx(n,vol){ if(S.muted) return; const u=SFX[n]; if(!u) return; const now=performance.now(); if(lastSfx[n]&&now-lastSfx[n]<45) return; lastSfx[n]=now; try{ let a=AC[u]; if(!a){ a=new Audio(u); a.preload='auto'; AC[u]=a; } const c=a.cloneNode(); c.volume=vol??.45; c.play().catch(()=>{}); }catch(e){} }
+// Web Audio: on iPhone this follows the ringer switch (ringer on = sound, silent = quiet). King, Dec 6.
+let ACX=null; const BUF={}; let lastSfx={};
+try{ if(navigator.audioSession) navigator.audioSession.type='ambient'; }catch(e){}
+function actx(){ if(!ACX){ const C=window.AudioContext||window.webkitAudioContext; if(!C) return null; ACX=new C(); } if(ACX.state==='suspended') ACX.resume().catch(()=>{}); return ACX; }
+async function loadBuf(n){ if(BUF[n]) return BUF[n]; const c=actx(); if(!c) return null; BUF[n]=fetch(SFX[n]).then(r=>r.arrayBuffer()).then(a=>new Promise((res,rej)=>c.decodeAudioData(a,res,rej))).catch(()=>null); return BUF[n]; }
+function preloadSfx(){ Object.keys(SFX).forEach(loadBuf); }
+['pointerdown','touchend','keydown'].forEach(ev=>window.addEventListener(ev,()=>{ const c=actx(); if(c&&!preloadSfx.done){ preloadSfx.done=1; preloadSfx(); } },{passive:true}));
+function sfx(n,vol){ if(S.muted||!SFX[n]) return; const now=performance.now(); if(lastSfx[n]&&now-lastSfx[n]<45) return; lastSfx[n]=now; const c=actx(); if(!c) return; Promise.resolve(loadBuf(n)).then(buf=>{ if(!buf) return; const s=c.createBufferSource(); s.buffer=buf; const g=c.createGain(); g.gain.value=vol??.45; s.connect(g); g.connect(c.destination); s.start(); }); }
 function haptic(){ try{ navigator.vibrate&&navigator.vibrate(8); }catch(e){} }
 // ---------- toast
 let toastTm; function toast(html){ let t=$('#toast'); if(!t){ t=document.createElement('div'); t.id='toast'; t.className='toast'; t.setAttribute('role','status'); document.body.appendChild(t); } t.innerHTML=html; t.classList.add('show'); clearTimeout(toastTm); toastTm=setTimeout(()=>t.classList.remove('show'),2600); }
