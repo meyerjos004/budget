@@ -1,0 +1,117 @@
+'use strict';
+/* KING_BUDGET2 core: data, sync, money math, odometer, ring, sounds, icons */
+const SB='https://cqetawiuvnwkmmcrluxj.supabase.co', SBKEY='sb_publishable_lpyZu3BGBfMRHRzEqLmqXw_VbxFAN5U';
+const SETTINGS_ID='00000000-0000-4000-8000-000000000001';
+let IC={};
+const S={items:new Map(),code:null,me:null,page:'home',since:'1970-01-01T00:00:00Z',queue:[],prices:{},muted:false,look:'auto',online:true};
+const $=(s,r)=>(r||document).querySelector(s), $$=(s,r)=>[...(r||document).querySelectorAll(s)];
+const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid=()=>(crypto.randomUUID?crypto.randomUUID():'10000000-1000-4000-8000-100000000000'.replace(/[018]/g,c=>(c^crypto.getRandomValues(new Uint8Array(1))[0]&15>>c/4).toString(16)));
+const LS={get(k,d){ try{ const v=localStorage.getItem('b2_'+k); return v==null?d:JSON.parse(v); }catch(e){ return d; } },set(k,v){ try{ localStorage.setItem('b2_'+k,JSON.stringify(v)); }catch(e){} },del(k){ try{ localStorage.removeItem('b2_'+k); }catch(e){} }};
+function icon(n,cls){ const s=IC[n]||IC['l:'+n]||IC['l:ellipsis']||''; return '<span class="ic'+(cls?' '+cls:'')+'" aria-hidden="true">'+s+'</span>'; }
+// ---------- money + dates
+const fmt=(v,o)=>{ o=o||{}; const n=Number(v)||0; const s=Math.abs(n).toLocaleString('en-US',{minimumFractionDigits:o.whole?0:2,maximumFractionDigits:o.whole?0:2}); return (n<0&&!o.abs?'-':'')+(o.plus&&n>0?'+':'')+'$'+s; };
+const money=(v,o)=>'<span class="num">'+fmt(v,o)+'</span>';
+const round2=v=>Math.round((Number(v)||0)*100)/100;
+const today=()=>dstr(new Date());
+function dstr(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function pd(s){ const [y,m,d]=String(s).slice(0,10).split('-').map(Number); return new Date(y,(m||1)-1,d||1); }
+const addDays=(s,n)=>{ const d=pd(s); d.setDate(d.getDate()+n); return dstr(d); };
+const daysBetween=(a,b)=>Math.round((pd(b)-pd(a))/864e5);
+const MON=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'], DOW=['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
+function nice(s){ const t=today(); if(s===t) return 'Today'; if(s===addDays(t,-1)) return 'Yesterday'; if(s===addDays(t,1)) return 'Tomorrow'; const d=pd(s); const dd=daysBetween(s,t); if(dd>0&&dd<7) return DOW[d.getDay()]; return MON[d.getMonth()]+' '+d.getDate(); }
+function niceFull(s){ const d=pd(s); return DOW[d.getDay()]+', '+MON[d.getMonth()]+' '+d.getDate(); }
+// safe math for amount fields ("hold for math"): digits . + - * / ( ) only
+function evalAmt(s){ s=String(s||'').replace(/[$,\s]/g,''); if(!s) return NaN; if(!/^[0-9.+\-*/()]+$/.test(s)) return NaN; try{ const v=Function('"use strict";return ('+s+')')(); return isFinite(v)?round2(v):NaN; }catch(e){ return NaN; } }
+// ---------- items
+function list(kind){ const out=[]; S.items.forEach(i=>{ if(i.kind===kind&&!i.deleted) out.push(i); }); return out; }
+function get(id){ const i=S.items.get(id); return i&&!i.deleted?i:null; }
+function settings(){ const s=S.items.get(SETTINGS_ID); return Object.assign({cats:[],save:5,invest:5,tithe:10,paydays:{Josh:'2026-12-09',Aimee:'2026-12-11'},landing:{},notif:[],ocr:'cloud',names:['Josh','Aimee']},s?s.data:{}); }
+function put(item){ item.updated_at=new Date().toISOString(); if(!item.created_at) item.created_at=item.updated_at; S.items.set(item.id,item); S.queue.push(item.id); saveLocal(); schedulePush(); return item; }
+function make(kind,data,who){ return put({id:uid(),kind,data,who:who||S.me,deleted:false}); }
+function edit(id,patch){ const i=S.items.get(id); if(!i) return; i.data=Object.assign({},i.data,patch); return put(i); }
+function remove(id){ const i=S.items.get(id); if(!i) return; i.deleted=true; put(i); }
+function saveLocal(){ LS.set('items',[...S.items.values()]); LS.set('since',S.since); LS.set('queue',[...new Set(S.queue)]); }
+function loadLocal(){ (LS.get('items',[])||[]).forEach(i=>S.items.set(i.id,i)); S.since=LS.get('since',S.since); S.queue=LS.get('queue',[]); }
+// ---------- server
+async function rpc(fn,args){ const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SBKEY,Authorization:'Bearer '+SBKEY,'Content-Type':'application/json'},body:JSON.stringify(args||{})}); const t=await r.text(); let j=null; try{ j=t?JSON.parse(t):null; }catch(e){} if(!r.ok){ const e=new Error((j&&j.message)||t||'error'); e.status=r.status; e.bad=(j&&(j.code==='28000'||/bad code/.test(j.message||''))); throw e; } return j; }
+let pushTm=null, pushing=false;
+function schedulePush(){ clearTimeout(pushTm); pushTm=setTimeout(pushNow,350); }
+async function pushNow(){ if(pushing||!S.code) return; const ids=[...new Set(S.queue)]; if(!ids.length) return; pushing=true;
+  try{ const rows=ids.map(id=>S.items.get(id)).filter(Boolean).map(i=>({id:i.id,kind:i.kind,data:i.data,who:i.who,created_at:i.created_at,deleted:!!i.deleted}));
+    for(let k=0;k<rows.length;k+=200) await rpc('budget2_push',{code:S.code,rows:rows.slice(k,k+200)});
+    S.queue=S.queue.filter(id=>!ids.includes(id)); saveLocal(); setOnline(true);
+  }catch(e){ setOnline(false); if(e.bad) return signOut(); setTimeout(schedulePush,5000); } finally{ pushing=false; } }
+let lastOthers=0;
+async function pull(first){ if(!S.code) return; try{ const rows=await rpc('budget2_pull',{code:S.code,since:S.since}); let changed=false; const fresh=[];
+    (rows||[]).forEach(r=>{ if(S.queue.includes(r.id)) return; const had=S.items.get(r.id); S.items.set(r.id,r); changed=true; if(r.updated_at>S.since) S.since=r.updated_at; if(!first&&!had&&r.who&&r.who!==S.me&&r.kind==='txn') fresh.push(r); });
+    (rows||[]).forEach(r=>{ if(r.updated_at>S.since) S.since=r.updated_at; });
+    if(changed){ saveLocal(); if(!first) render(true); }
+    fresh.slice(-2).forEach(r=>toast(esc(r.who)+' added '+esc(r.data.place||r.data.cat||'something')+' '+fmt(r.data.amt)));
+    setOnline(true);
+  }catch(e){ setOnline(false); if(e.bad) signOut(); } }
+function setOnline(v){ S.online=v; }
+// ---------- pay periods + Available (King: combined paychecks, minus 5% save and 5% invest each, after tithe; tithe entered manually)
+function periodOf(d){ const st=settings(); const anchor=st.paydays.Josh||'2026-12-09'; const k=Math.floor(daysBetween(anchor,d)/14); const start=addDays(anchor,k*14); return {start,end:addDays(start,14)}; }
+function inRange(s,a,b){ return s>=a&&s<b; }
+function txns(){ return list('txn'); }
+function planOf(amt){ const st=settings(); const base=amt*(1-(st.tithe||0)/100); return {save:round2(base*(st.save||0)/100),invest:round2(base*(st.invest||0)/100)}; }
+function periodMath(d,who){ const p=periodOf(d||today()); let inc=0,other=0,save=0,inv=0,spent=0; const T=txns().filter(t=>inRange(t.data.date,p.start,p.end)&&(!who||(t.data.who||t.who)===who));
+  T.forEach(t=>{ const a=Number(t.data.amt)||0; if(t.data.type==='paycheck'){ inc+=a; const pl=planOf(a); save+=pl.save; inv+=pl.invest; } else if(t.data.type==='income') other+=a; else if(t.data.type==='charge') spent+=a; });
+  const budget=round2(inc+other-save-inv); return {p,inc:round2(inc),other:round2(other),save:round2(save),invest:round2(inv),spent:round2(spent),budget,avail:round2(budget-spent),T}; }
+// ---------- balances
+const isCredit=a=>a.data.type==='credit';
+function holdingsOf(acctId){ return list('holding').filter(h=>h.data.acct===acctId); }
+function priceOf(ysym){ const q=S.prices[ysym]; return q&&q.price!=null?q:null; }
+function acctValue(a){ if(isCredit(a)) return -(Number(a.data.bal)||0); let v=Number(a.data.bal)||0; holdingsOf(a.id).forEach(h=>{ const q=priceOf(h.data.ysym); if(q) v+=h.data.qty*q.price; }); return round2(v); }
+function holdingsValue(filter){ let v=0,prev=0; list('holding').forEach(h=>{ if(filter&&!filter(h)) return; const q=priceOf(h.data.ysym); if(!q) return; v+=h.data.qty*q.price; prev+=h.data.qty*(q.prev??q.price); }); return {v:round2(v),chg:round2(v-prev),pct:prev?(v-prev)/prev*100:0}; }
+function netWorth(){ return round2(list('account').reduce((s,a)=>s+acctValue(a),0)); }
+function savingsTotal(){ return round2(list('account').filter(a=>a.data.type==='savings'||a.data.savings).reduce((s,a)=>s+(Number(a.data.bal)||0),0)); }
+function defaultAcct(who,forCharge){ const A=list('account'); const st=settings(); if(forCharge){ const c=A.find(a=>a.data.whose===who&&a.data.type==='checking'&&a.data.spend); return (c||A.find(a=>a.data.whose===who&&a.data.type==='checking')||A[0]||{}).id; } const land=st.landing&&st.landing[who]; return land||(A.find(a=>a.data.whose===who&&a.data.paycheck)||{}).id; }
+function applyBal(acctId,delta){ const a=get(acctId); if(!a) return; if(isCredit(a)) edit(acctId,{bal:round2((Number(a.data.bal)||0)-delta)}); else edit(acctId,{bal:round2((Number(a.data.bal)||0)+delta)}); }
+// ---------- categories
+const CAT_IC={Groceries:'l:shopping-cart','Eating out':'l:utensils',Gas:'l:fuel',Coffee:'l:coffee',Fun:'l:gamepad-2',Shopping:'l:shopping-bag',Home:'l:sofa',Car:'l:car',Health:'l:heart-pulse',Gifts:'l:gift',Travel:'l:plane',Church:'l:church',Subscriptions:'l:repeat',Bills:'l:receipt',Other:'l:ellipsis'};
+function cats(){ const c=settings().cats; return (c&&c.length?c:Object.keys(CAT_IC).map(n=>({n,on:1,fav:['Groceries','Eating out','Gas','Coffee'].includes(n)?1:0}))).filter(x=>x.on); }
+const catIcon=n=>{ const c=(settings().cats||[]).find(x=>x.n===n); return (c&&c.ic)||CAT_IC[n]||'l:ellipsis'; };
+// ---------- subscriptions due -> charges (on open)
+function runRecurring(){ const t=today(); list('sub').forEach(s=>{ let n=s.data.next; let guard=0; while(n&&n<=t&&guard++<24){ const prev=txns().filter(x=>x.data.sub===s.id).sort((a,b)=>a.data.date<b.data.date?1:-1)[0]; const chg=prev&&Number(prev.data.amt)!==Number(s.data.amt)?round2(s.data.amt-prev.data.amt):0;
+      make('txn',{type:'charge',amt:Number(s.data.amt),cat:'Subscriptions',place:s.data.name,who:s.data.who||'Ours',acct:s.data.acct||null,date:n,sub:s.id,auto:1,priceChange:chg||undefined},s.data.who||S.me); if(s.data.acct) applyBal(s.data.acct,-Number(s.data.amt));
+      n=nextDate(n,s.data.cycle); } if(n!==s.data.next) edit(s.id,{next:n}); }); }
+function nextDate(s,cycle){ const d=pd(s); if(cycle==='year') d.setFullYear(d.getFullYear()+1); else if(cycle==='week') d.setDate(d.getDate()+7); else { const day=d.getDate(); d.setMonth(d.getMonth()+1); if(d.getDate()!==day) d.setDate(0); } return dstr(d); }
+function billDue(b,from){ const f=pd(from||today()); const day=Math.max(1,Math.min(28,parseInt(b.data.day)||1)); let d=new Date(f.getFullYear(),f.getMonth(),day); if(dstr(d)<dstr(f)) d=new Date(f.getFullYear(),f.getMonth()+1,day); return dstr(d); }
+function billPaidFor(b,due){ const mk=due.slice(0,7); return txns().some(t=>t.data.bill===b.id&&t.data.billMonth===mk); }
+// ---------- odometer (decided: 1.2x slower per digit, barely any overshoot, grows slightly at the end, green on increase)
+function makeOdo(el,cents,opt){ opt=opt||{}; const slots=opt.slots||['d',',','d','d','d','.','d','d'];
+  let html='<span class="sgn">-</span><span class="sym">$</span>'; let n=0; slots.forEach(s=>{ if(s==='d'){ html+='<span class="win"><span class="st">'+[...Array(30)].map((_,i)=>'<span>'+(i%10)+'</span>').join('')+'</span></span>'; n++; } else html+='<span class="sym">'+s+'</span>'; });
+  el.innerHTML=html; el.classList.add('od'); const o={el,n,wins:[...el.querySelectorAll('.win')],pos:[],cents:0,over:.12,slow:1.2,stops:[],kids:[...el.children],keep:opt.keep||3};
+  o.set=c=>{ odoDigits(o,c).forEach((d,i)=>odoPos(o,i,d)); o.cents=c; odoLead(o,c); }; o.roll=c=>odoRoll(o,c); o.set(cents); return o; }
+function odoLead(o,c){ const ds=odoDigits(o,c); let first=ds.findIndex(d=>d!==0); if(first<0||first>o.n-o.keep) first=o.n-o.keep; let wi=-1,hide=false; o.kids.forEach(k=>{ if(k.classList.contains('win')){ wi++; hide=wi<first; k.classList.toggle('lead',hide); } else if(k.classList.contains('sym')&&k.textContent===',') k.classList.toggle('lead',hide); }); }
+function odoDigits(o,c){ const m=Math.pow(10,o.n)-1; return String(Math.max(0,Math.min(m,Math.round(c)))).padStart(o.n,'0').split('').map(Number); }
+function odoPos(o,i,p){ o.pos[i]=p; o.wins[i].firstChild.style.transform='translateY('+(-(((p%10)+10)%10)-10)*1.12+'em)'; }
+function odoRoll(o,newC){ if(newC===o.cents) return; const up=newC>o.cents, target=odoDigits(o,newC); if(up) odoLead(o,newC); o.stops.forEach(s=>s()); o.stops=[]; let done=0; const n=o.n; let ticks=0;
+  target.forEach((d,i)=>{ const place=n-1-i, from=o.pos[i]||0, cur=((Math.round(from)%10)+10)%10; let delta=((d-cur)+10)%10; if(!up&&delta) delta-=10;
+    const changed=Math.floor(newC/Math.pow(10,place))!==Math.floor(o.cents/Math.pow(10,place)); const spins=changed?Math.max(0,2-place):0; const to=from+delta+(up?10:-10)*spins; const dur=380*Math.pow(o.slow,place);
+    const t0=performance.now(), s=1+o.over*1.4, ease=t=>{t-=1;return t*t*((s+1)*t+s)+1;}; let id;
+    const f=t=>{ const p=Math.min(1,(t-t0)/dur); odoPos(o,i,from+(to-from)*ease(p)); if(p<1) id=requestAnimationFrame(f); else { odoPos(o,i,to); if(changed&&place>1&&ticks++<6) sfx('roll',.18); if(++done===n) fin(); } };
+    id=requestAnimationFrame(f); o.stops.push(()=>cancelAnimationFrame(id)); });
+  function fin(){ odoLead(o,newC); o.el.classList.add('bump'); setTimeout(()=>o.el.classList.remove('bump'),240); if(up){ o.el.style.color='var(--up)'; setTimeout(()=>o.el.style.color='',1500); } }
+  o.cents=newC; }
+// ---------- ring (blue -> green -> yellow -> orange -> red; overspend red counterclockwise from top)
+const RSTOPS=[[1,'#2E5BBA'],[0.6,'#2E5BBA'],[0.45,'#2F8F5B'],[0.3,'#D9A520'],[0.15,'#E07B2E'],[0.05,'#D24B3A'],[0,'#D24B3A']];
+const h2r=h=>[1,3,5].map(i=>parseInt(h.slice(i,i+2),16));
+function ringColor(p){ for(let i=0;i<RSTOPS.length-1;i++){ const [a,ca]=RSTOPS[i],[b,cb]=RSTOPS[i+1]; if(p<=a&&p>=b){ const t=(a-p)/((a-b)||1); const A=h2r(ca),B=h2r(cb); return 'rgb('+A.map((v,j)=>Math.round(v+(B[j]-v)*t)).join(',')+')'; } } return p>1?'#2E5BBA':'#D24B3A'; }
+function ringSVG(size,sw){ const r=(size-sw)/2, c=2*Math.PI*r, h=size/2; return '<svg width="'+size+'" height="'+size+'" viewBox="0 0 '+size+' '+size+'" aria-hidden="true"><circle cx="'+h+'" cy="'+h+'" r="'+r+'" fill="none" stroke="var(--line)" stroke-width="'+sw+'"/><circle class="rpos" cx="'+h+'" cy="'+h+'" r="'+r+'" fill="none" stroke-width="'+sw+'" stroke-linecap="round" stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'" transform="rotate(-90 '+h+' '+h+')" style="transition:stroke-dashoffset .8s cubic-bezier(.3,1.05,.5,1),stroke .6s"/><circle class="rneg" cx="'+h+'" cy="'+h+'" r="'+r+'" fill="none" stroke="#D24B3A" stroke-width="'+sw+'" stroke-linecap="round" stroke-dasharray="'+c+'" stroke-dashoffset="'+c+'" transform="rotate(-90 '+h+' '+h+') scale(1,-1) translate(0,-'+size+')" style="transition:stroke-dashoffset .8s cubic-bezier(.3,1.05,.5,1)"/></svg>'; }
+function setRing(el,p){ const pos=el.querySelector('.rpos'),neg=el.querySelector('.rneg'); if(!pos) return; const c=parseFloat(pos.getAttribute('stroke-dasharray')); requestAnimationFrame(()=>{ if(p>=0){ pos.style.strokeDashoffset=c*(1-Math.min(1,p)); pos.style.stroke=ringColor(p); neg.style.strokeDashoffset=c; } else { pos.style.strokeDashoffset=c; neg.style.strokeDashoffset=c*(1-Math.min(1,-p)); } }); }
+function miniRing(p,size,color,label){ const sw=size>60?7:5, r=(size-sw)/2, c=2*Math.PI*r, h=size/2; return '<span style="position:relative;display:inline-block;width:'+size+'px;height:'+size+'px;flex:0 0 auto"><svg width="'+size+'" height="'+size+'"><circle cx="'+h+'" cy="'+h+'" r="'+r+'" fill="none" stroke="var(--line)" stroke-width="'+sw+'"/><circle cx="'+h+'" cy="'+h+'" r="'+r+'" fill="none" stroke="'+(color||'var(--acc)')+'" stroke-width="'+sw+'" stroke-linecap="round" stroke-dasharray="'+c+'" stroke-dashoffset="'+c*(1-Math.max(0,Math.min(1,p)))+'" transform="rotate(-90 '+h+' '+h+')"/></svg>'+(label?'<span style="position:absolute;inset:0;display:flex;align-items:center;justify-content:center;font:700 '+(size>60?13:11)+'px Hanken Grotesk">'+label+'</span>':'')+'</span>'; }
+// ---------- sounds (decided set; delete is silent)
+const SFX={roll:'sounds/roll-678254.mp3',add:'sounds/add-151796.mp3',income:'sounds/income-209578.mp3',error:'sounds/error-339437.mp3',snap:'sounds/snap-740253.mp3',sheet:'sounds/sheet-571581.mp3',menu:'sounds/menu-878245.mp3',goal:'sounds/goal-878435.mp3'};
+const AC={}; let lastSfx={};
+function sfx(n,vol){ if(S.muted) return; const u=SFX[n]; if(!u) return; const now=performance.now(); if(lastSfx[n]&&now-lastSfx[n]<45) return; lastSfx[n]=now; try{ let a=AC[u]; if(!a){ a=new Audio(u); a.preload='auto'; AC[u]=a; } const c=a.cloneNode(); c.volume=vol??.45; c.play().catch(()=>{}); }catch(e){} }
+function haptic(){ try{ navigator.vibrate&&navigator.vibrate(8); }catch(e){} }
+// ---------- toast
+let toastTm; function toast(html){ let t=$('#toast'); if(!t){ t=document.createElement('div'); t.id='toast'; t.className='toast'; t.setAttribute('role','status'); document.body.appendChild(t); } t.innerHTML=html; t.classList.add('show'); clearTimeout(toastTm); toastTm=setTimeout(()=>t.classList.remove('show'),2600); }
+// ---------- evening mode (warm after sunset, dark after 7)
+function sunsetHour(){ const m=new Date().getMonth(); return [17.4,17.9,19.6,20.1,20.5,20.9,20.9,20.5,19.8,19.0,17.3,17.1][m]; }
+function applyLook(){ const h=new Date().getHours()+new Date().getMinutes()/60; let dark=false,warm=false; const L=S.look; if(L==='dark') dark=true; else if(L==='light'){} else { dark=h>=19||h<6; warm=!dark&&h>=sunsetHour()-.25; } document.body.classList.toggle('dark',dark); document.body.classList.toggle('warm',warm); document.body.classList.toggle('light',!dark); const m=document.querySelector('meta[name=theme-color]'); if(m) m.content=S.page==='invest'?(dark?'#000000':'#ffffff'):(dark?'#111315':'#ECEDEB'); }
+// ---------- prices
+async function loadPrices(range,interval){ const syms=[...new Set(list('holding').map(h=>h.data.ysym))]; if(!syms.length) return {}; const q='symbols='+encodeURIComponent(syms.join(','))+'&range='+(range||'1d')+(interval?'&interval='+interval:''); try{ const r=await fetch(SB+'/functions/v1/budget2-quotes?'+q); const j=await r.json(); if(!range||range==='1d') Object.keys(j).forEach(k=>{ if(j[k]&&j[k].price!=null) S.prices[k]=j[k]; }); LS.set('prices',S.prices); return j; }catch(e){ return {}; } }
