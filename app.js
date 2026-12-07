@@ -1,6 +1,6 @@
 'use strict';
 /* KING_BUDGET2 boot */
-async function boot(){ try{ IC=await (await fetch('icons.json?v=25')).json(); }catch(e){ IC={}; }
+async function boot(){ try{ IC=await (await fetch('icons.json?v=26')).json(); }catch(e){ IC={}; }
   S.muted=LS.get('muted',false); S.look=LS.get('look','auto'); S.prices=LS.get('prices',{}); loadLocal(); applyLook();
   S.code=LS.get('code',null); S.me=LS.get('me',null); if(!S.code||!S.me) return showAuth();
   try{ const ok=await rpc('budget2_check',{code:S.code}); if(!ok) return signOut(); }catch(e){ /* offline: keep going with local data */ }

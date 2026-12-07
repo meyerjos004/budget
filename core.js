@@ -82,6 +82,10 @@ function availMath(who){ const C=cycles(); const ks=Object.keys(C).map(Number).s
   const budget=round2(inc-save-inv); const nextK=(k==null?cycleOf(today()):k)+1;
   return {start,end,next:cycleDate(nextK),inc:round2(inc),save:round2(save),invest:round2(inv),spent:round2(spent),budget,avail:round2(budget-spent),T,pays,k,waiting:k!=null&&!C[k].done}; }
 function paydayNeeded(){ const k=cycleOf(today()); const C=cycles(); const st=settings(); const off=((daysBetween(st.paydays.Josh||'2026-12-09',st.paydays.Aimee||'2026-12-11')%14)+14)%14; const days={Josh:cycleDate(k),Aimee:addDays(cycleDate(k),off)}; return ['Josh','Aimee'].filter(w=>days[w]<=today()&&!(C[k]&&C[k].who[w])); }
+// ---------- Available = what's in the spending accounts right now, minus what's owed on cards (King, Dec 6). Savings never count.
+function countsAvail(a){ const d=a.data; if(d.avail===true||d.avail===false) return d.avail; if(d.type==='credit') return true; return d.type==='checking'||!!d.paycheck; }
+function availParts(who){ return list('account').filter(a=>countsAvail(a)&&(!who||a.data.whose===who)).map(a=>({a,v:isCredit(a)?-(Number(a.data.bal)||0):(Number(a.data.bal)||0)})); }
+function availNow(who){ return round2(availParts(who).reduce((s,p)=>s+p.v,0)); }
 // ---------- what happens on a day (bills, subscriptions, paydays)
 function isPayday(w,d){ const a=settings().paydays[w]; return !!a&&(((daysBetween(a,d)%14)+14)%14)===0; }
 function subDates(s,until){ const out=[]; let n=s.data.next; let g=0; while(n&&n<=until&&g++<60){ out.push(n); n=nextDate(n,s.data.cycle); } return out; }
