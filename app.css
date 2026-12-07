@@ -72,7 +72,9 @@ svg{display:block}
 .hcard .hv{font-size:40px;line-height:1.08}
 .hcard .hs{font:600 12.5px 'Hanken Grotesk';color:var(--mut);margin-top:4px}
 .hring{position:relative;width:96px;height:96px;flex:0 0 auto;margin-left:auto}
-.hring .rl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px 'Hanken Grotesk';text-align:center;line-height:1.2}
+.hring .rl{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;font:700 12px 'Hanken Grotesk';text-align:center;line-height:1.25}
+.hring .rl span{display:block}
+.hring .rlp{font-size:15px}
 .dots{display:flex;justify-content:center;gap:6px;margin:8px 0 2px}
 .dots i{width:6px;height:6px;border-radius:50%;background:var(--line);transition:background .3s,width .3s}
 .dots i.on{background:var(--ink);width:16px;border-radius:3px}

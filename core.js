@@ -68,7 +68,20 @@ function txns(){ return list('txn'); }
 function planOf(amt){ const st=settings(); const base=amt*(1-(st.tithe||0)/100); return {save:round2(base*(st.save||0)/100),invest:round2(base*(st.invest||0)/100)}; }
 function periodMath(d,who){ const p=periodOf(d||today()); let inc=0,other=0,save=0,inv=0,spent=0; const T=txns().filter(t=>inRange(t.data.date,p.start,p.end)&&(!who||(t.data.who||t.who)===who));
   T.forEach(t=>{ const a=Number(t.data.amt)||0; if(t.data.type==='paycheck'){ inc+=a; const pl=planOf(a); save+=pl.save; inv+=pl.invest; } else if(t.data.type==='income') other+=a; else if(t.data.type==='charge') spent+=a; });
-  const budget=round2(inc+other-save-inv); return {p,inc:round2(inc),other:round2(other),save:round2(save),invest:round2(inv),spent:round2(spent),budget,avail:round2(budget-spent),T}; }
+  const budget=round2(inc-save-inv); return {p,inc:round2(inc),other:round2(other),save:round2(save),invest:round2(inv),spent:round2(spent),budget,avail:round2(budget-spent),T}; }
+// ---------- Available (King, Dec 6): only paychecks count; a new period starts only once BOTH Josh's and Aimee's paychecks for it are in.
+function cycleOf(d){ const a=settings().paydays.Josh||'2026-12-09'; return Math.round(daysBetween(a,d)/14-0.1); }
+function cycleDate(k){ return addDays(settings().paydays.Josh||'2026-12-09',k*14); }
+function cycles(){ const P=txns().filter(t=>t.data.type==='paycheck'); const by={}; P.forEach(t=>{ const k=cycleOf(t.data.date); const w=t.data.who||t.who; const c=by[k]=by[k]||{k,list:[],who:{}}; c.list.push(t); c.who[w]=(c.who[w]&&c.who[w]>t.data.date)?c.who[w]:t.data.date; }); Object.values(by).forEach(c=>{ c.done=!!(c.who.Josh&&c.who.Aimee); c.start=c.done?(c.who.Josh>c.who.Aimee?c.who.Josh:c.who.Aimee):null; }); return by; }
+function availMath(who){ const C=cycles(); const ks=Object.keys(C).map(Number).sort((a,b)=>a-b); const done=ks.filter(k=>C[k].done); let k=null,start,end=null;
+  if(done.length){ k=done[done.length-1]; start=C[k].start; const nx=ks.find(x=>x>k&&C[x].done); end=nx!=null?C[nx].start:null; }
+  else if(ks.length){ k=ks[ks.length-1]; start=C[k].list.map(t=>t.data.date).sort()[0]; }
+  else { start=cycleDate(cycleOf(today())); }
+  const pays=k==null?[]:C[k].list.filter(t=>!who||(t.data.who||t.who)===who); let inc=0,save=0,inv=0; pays.forEach(t=>{ const a=Number(t.data.amt)||0; inc+=a; const pl=planOf(a); save+=pl.save; inv+=pl.invest; });
+  const T=txns().filter(t=>t.data.date>=start&&(!end||t.data.date<end)&&(!who||(t.data.who||t.who)===who)); const spent=T.filter(t=>t.data.type==='charge').reduce((s,t)=>s+(Number(t.data.amt)||0),0);
+  const budget=round2(inc-save-inv); const nextK=(k==null?cycleOf(today()):k)+1;
+  return {start,end,next:cycleDate(nextK),inc:round2(inc),save:round2(save),invest:round2(inv),spent:round2(spent),budget,avail:round2(budget-spent),T,pays,k,waiting:k!=null&&!C[k].done}; }
+function paydayNeeded(){ const k=cycleOf(today()); const C=cycles(); const st=settings(); const off=((daysBetween(st.paydays.Josh||'2026-12-09',st.paydays.Aimee||'2026-12-11')%14)+14)%14; const days={Josh:cycleDate(k),Aimee:addDays(cycleDate(k),off)}; return ['Josh','Aimee'].filter(w=>days[w]<=today()&&!(C[k]&&C[k].who[w])); }
 // ---------- balances
 const isCredit=a=>a.data.type==='credit';
 function holdingsOf(acctId){ return list('holding').filter(h=>h.data.acct===acctId); }
