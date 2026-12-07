@@ -35,13 +35,23 @@ function saveLocal(){ LS.set('items',[...S.items.values()]); LS.set('since',S.si
 function loadLocal(){ (LS.get('items',[])||[]).forEach(i=>S.items.set(i.id,i)); S.since=LS.get('since',S.since); S.queue=LS.get('queue',[]); }
 // ---------- server
 async function rpc(fn,args){ const r=await fetch(SB+'/rest/v1/rpc/'+fn,{method:'POST',headers:{apikey:SBKEY,Authorization:'Bearer '+SBKEY,'Content-Type':'application/json'},body:JSON.stringify(args||{})}); const t=await r.text(); let j=null; try{ j=t?JSON.parse(t):null; }catch(e){} if(!r.ok){ const e=new Error((j&&j.message)||t||'error'); e.status=r.status; e.bad=(j&&(j.code==='28000'||/bad code/.test(j.message||''))); throw e; } return j; }
-let pushTm=null, pushing=false;
-function schedulePush(){ clearTimeout(pushTm); pushTm=setTimeout(pushNow,350); }
-async function pushNow(){ if(pushing||!S.code) return; const ids=[...new Set(S.queue)]; if(!ids.length) return; pushing=true;
+let pushTm=null, pushing=false, pushErrAt=0;
+function schedulePush(){ clearTimeout(pushTm); pushTm=setTimeout(pushNow,0); }
+async function pushNow(){ if(!S.code) return; if(pushing){ pushAgain=true; return; } const ids=[...new Set(S.queue)]; if(!ids.length) return; pushing=true; pushAgain=false;
   try{ const rows=ids.map(id=>S.items.get(id)).filter(Boolean).map(i=>({id:i.id,kind:i.kind,data:i.data,who:i.who,created_at:i.created_at,deleted:!!i.deleted}));
     for(let k=0;k<rows.length;k+=200) await rpc('budget2_push',{code:S.code,rows:rows.slice(k,k+200)});
-    S.queue=S.queue.filter(id=>!ids.includes(id)); saveLocal(); setOnline(true);
-  }catch(e){ setOnline(false); if(e.bad) return signOut(); setTimeout(schedulePush,5000); } finally{ pushing=false; } }
+    S.queue=S.queue.filter(id=>!ids.includes(id)); saveLocal(); setOnline(true); liveSend();
+  }catch(e){ setOnline(false); if(e.bad) return signOut(); if(Date.now()-pushErrAt>30000){ pushErrAt=Date.now(); toast('Not synced yet: '+esc(String(e.message||e).slice(0,80))); } setTimeout(schedulePush,4000); } finally{ pushing=false; if(pushAgain) schedulePush(); } }
+let pushAgain=false;
+// ---------- live: Supabase Realtime broadcast tells the other phone to pull right away (no data goes over it)
+let LIVE={ws:null,topic:null,ok:false,hb:null,retry:0,ref:1};
+async function liveTopic(){ const b=new TextEncoder().encode('budget2|'+S.code); const h=await crypto.subtle.digest('SHA-256',b); return 'realtime:b2-'+[...new Uint8Array(h)].slice(0,10).map(x=>x.toString(16).padStart(2,'0')).join(''); }
+async function liveConnect(){ if(!S.code||(LIVE.ws&&LIVE.ws.readyState<2)) return; try{ LIVE.topic=await liveTopic(); }catch(e){ return; } const ws=new WebSocket(SB.replace('https','wss')+'/realtime/v1/websocket?apikey='+SBKEY+'&vsn=1.0.0'); LIVE.ws=ws;
+  ws.onopen=()=>{ ws.send(JSON.stringify({topic:LIVE.topic,event:'phx_join',payload:{config:{broadcast:{self:false},presence:{key:''},private:false}},ref:String(LIVE.ref++)})); clearInterval(LIVE.hb); LIVE.hb=setInterval(()=>{ try{ ws.send(JSON.stringify({topic:'phoenix',event:'heartbeat',payload:{},ref:String(LIVE.ref++)})); }catch(e){} },25000); };
+  ws.onmessage=m=>{ let d; try{ d=JSON.parse(m.data); }catch(e){ return; } if(d.event==='phx_reply'&&d.topic===LIVE.topic&&d.payload&&d.payload.status==='ok'){ LIVE.ok=true; LIVE.retry=0; pull(false); } if(d.event==='broadcast'&&d.payload&&d.payload.event==='sync') pull(false); };
+  ws.onclose=()=>{ LIVE.ok=false; clearInterval(LIVE.hb); const w=Math.min(15000,1000*Math.pow(2,LIVE.retry++)); setTimeout(()=>{ if(!document.hidden) liveConnect(); },w); };
+  ws.onerror=()=>{ try{ ws.close(); }catch(e){} }; }
+function liveSend(){ try{ if(LIVE.ok&&LIVE.ws&&LIVE.ws.readyState===1) LIVE.ws.send(JSON.stringify({topic:LIVE.topic,event:'broadcast',payload:{type:'broadcast',event:'sync',payload:{by:S.me}},ref:String(LIVE.ref++)})); }catch(e){} }
 let lastOthers=0;
 async function pull(first){ if(!S.code) return; try{ const rows=await rpc('budget2_pull',{code:S.code,since:S.since}); let changed=false; const fresh=[];
     (rows||[]).forEach(r=>{ if(S.queue.includes(r.id)) return; const had=S.items.get(r.id); S.items.set(r.id,r); changed=true; if(r.updated_at>S.since) S.since=r.updated_at; if(!first&&!had&&r.who&&r.who!==S.me&&r.kind==='txn') fresh.push(r); });
