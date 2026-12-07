@@ -90,7 +90,7 @@ function availNow(who){ return round2(availParts(who).reduce((s,p)=>s+p.v,0)); }
 function isPayday(w,d){ const a=settings().paydays[w]; return !!a&&(((daysBetween(a,d)%14)+14)%14)===0; }
 function subDates(s,until){ const out=[]; let n=s.data.next; let g=0; while(n&&n<=until&&g++<60){ out.push(n); n=nextDate(n,s.data.cycle); } return out; }
 function scheduled(from,to){ const out=[]; list('bill').forEach(b=>{ let d=billDue(b,from); let g=0; while(d<=to&&g++<6){ out.push({d,k:'bill',id:b.id,name:b.data.name,amt:b.data.amt,ic:'bills',paid:billPaidFor(b,d),sub:'Bill \u00b7 '+b.data.who}); d=billDue(b,addDays(d,1)); } });
-  list('sub').forEach(s=>subDates(s,to).filter(d=>d>=from).forEach(d=>out.push({d,k:'sub',id:s.id,name:s.data.name,amt:s.data.amt,ic:'subscriptions',sub:'Subscription \u00b7 '+s.data.who})));
+  list('sub').forEach(s=>subDates(s,to).filter(d=>d>=from&&!list('skip').some(x=>x.data.key==='sub:'+s.id+':'+d)).forEach(d=>out.push({d,k:'sub',id:s.id,name:s.data.name,amt:s.data.amt,ic:'subscriptions',sub:'Subscription \u00b7 '+s.data.who})));
   for(let d=from;d<=to;d=addDays(d,1)) ['Josh','Aimee'].forEach(w=>{ if(isPayday(w,d)) out.push({d,k:'pay',id:w,name:w+'\u2019s payday',amt:null,ic:'paycheck',sub:'Paycheck'}); });
   return out.sort((a,b)=>a.d<b.d?-1:a.d>b.d?1:0); }
 // ---------- balances
@@ -108,12 +108,12 @@ const CAT_IC={Groceries:'l:shopping-cart','Eating out':'l:utensils',Gas:'l:fuel'
 function cats(){ const c=settings().cats; return (c&&c.length?c:Object.keys(CAT_IC).map(n=>({n,on:1,fav:['Groceries','Eating out','Gas','Coffee'].includes(n)?1:0}))).filter(x=>x.on); }
 const catIcon=n=>{ const c=(settings().cats||[]).find(x=>x.n===n); return (c&&c.ic)||CAT_IC[n]||'l:ellipsis'; };
 // ---------- subscriptions due -> charges (on open)
-function runRecurring(){ const t=today(); list('sub').forEach(s=>{ let n=s.data.next; let guard=0; while(n&&n<=t&&guard++<24){ const prev=txns().filter(x=>x.data.sub===s.id).sort((a,b)=>a.data.date<b.data.date?1:-1)[0]; const chg=prev&&Number(prev.data.amt)!==Number(s.data.amt)?round2(s.data.amt-prev.data.amt):0;
+function runRecurring(){ const t=today(); list('sub').forEach(s=>{ let n=s.data.next; let guard=0; while(n&&n<=t&&guard++<24){ if(list('skip').some(x=>x.data.key==='sub:'+s.id+':'+n)){ n=nextDate(n,s.data.cycle); continue; } const prev=txns().filter(x=>x.data.sub===s.id).sort((a,b)=>a.data.date<b.data.date?1:-1)[0]; const chg=prev&&Number(prev.data.amt)!==Number(s.data.amt)?round2(s.data.amt-prev.data.amt):0;
       make('txn',{type:'charge',amt:Number(s.data.amt),cat:'Subscriptions',place:s.data.name,who:s.data.who||'Ours',acct:s.data.acct||null,date:n,sub:s.id,auto:1,priceChange:chg||undefined},s.data.who||S.me); if(s.data.acct) applyBal(s.data.acct,-Number(s.data.amt));
       n=nextDate(n,s.data.cycle); } if(n!==s.data.next) edit(s.id,{next:n}); }); }
 function nextDate(s,cycle){ const d=pd(s); if(cycle==='year') d.setFullYear(d.getFullYear()+1); else if(cycle==='week') d.setDate(d.getDate()+7); else { const day=d.getDate(); d.setMonth(d.getMonth()+1); if(d.getDate()!==day) d.setDate(0); } return dstr(d); }
 function billDue(b,from){ const f=pd(from||today()); const day=Math.max(1,Math.min(28,parseInt(b.data.day)||1)); let d=new Date(f.getFullYear(),f.getMonth(),day); if(dstr(d)<dstr(f)) d=new Date(f.getFullYear(),f.getMonth()+1,day); return dstr(d); }
-function billPaidFor(b,due){ const mk=due.slice(0,7); return txns().some(t=>t.data.bill===b.id&&t.data.billMonth===mk); }
+function billPaidFor(b,due){ const mk=due.slice(0,7); return txns().some(t=>t.data.bill===b.id&&t.data.billMonth===mk)||list('skip').some(x=>x.data.key==='bill:'+b.id+':'+mk); }
 // ---------- odometer (decided: 1.2x slower per digit, barely any overshoot, grows slightly at the end, green on increase)
 function makeOdo(el,cents,opt){ opt=opt||{}; const slots=opt.slots||['d',',','d','d','d','.','d','d'];
   let html='<span class="sgn">-</span><span class="sym">$</span>'; let n=0; slots.forEach(s=>{ if(s==='d'){ html+='<span class="win"><span class="st">'+[...Array(30)].map((_,i)=>'<span>'+(i%10)+'</span>').join('')+'</span></span>'; n++; } else html+='<span class="sym">'+s+'</span>'; });

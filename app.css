@@ -232,3 +232,20 @@ body.light .rh{--rt:#000;--rs:#6B7079;--rb:#E3E5E8;--rbox:#F2F3F5}
 }
 body.rh .fab,body.rh .arc{display:none}
 @media (prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
+/* KING_ATTN: needs-you card stack + bell */
+.bellb{margin-left:auto;position:relative;width:40px;height:40px;border-radius:14px;display:grid;place-items:center;background:var(--card,rgba(127,127,127,.1));color:var(--ink)}
+.bellb:active{transform:scale(.97)}
+.bellb i{position:absolute;top:-3px;right:-3px;min-width:18px;height:18px;padding:0 5px;border-radius:9px;background:#B2412F;color:#fff;font:700 11px/18px Hanken Grotesk;font-style:normal;text-align:center}
+.adeck{position:relative;margin:12px 0 0}
+.acard{position:absolute;left:0;right:0;top:0;border-radius:18px;padding:14px 14px 12px;background:var(--ink);color:var(--bg);transform:translateY(calc(var(--i)*10px)) scale(calc(1 - var(--i)*.04));transform-origin:50% 100%;transition:transform .35s cubic-bezier(.3,1.2,.5,1);box-shadow:0 6px 18px rgba(0,0,0,.12);will-change:transform;user-select:none}
+.acard:nth-child(n+4){opacity:0}
+.acard:not(:first-child){pointer-events:none}
+.acard.t-acc{background:var(--acc);color:#fff}.acard.t-red{background:#B2412F;color:#fff}
+.atop{display:flex;align-items:center;gap:12px}
+.atx{min-width:0;flex:1}.atx b{display:block;font-size:15px;line-height:1.25}.atx small{display:block;font-size:12.5px;opacity:.8;margin-top:2px}
+.acnt{font:700 11px Hanken Grotesk;opacity:.65;white-space:nowrap;align-self:flex-start}
+.abtn{display:flex;gap:8px;margin-top:12px}
+.abtn .btn{flex:1;min-height:38px;font-size:13.5px}
+.abtn .ayes{background:var(--bg);color:var(--ink)}
+.abtn .ano{background:transparent;color:inherit;box-shadow:inset 0 0 0 1.5px currentColor;opacity:.85}
+.ahint{font-size:11.5px;text-align:center;margin-top:6px}
