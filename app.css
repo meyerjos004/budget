@@ -78,11 +78,14 @@ svg{display:block}
 .dots{display:flex;justify-content:center;gap:6px;margin:8px 0 2px}
 .dots i{width:6px;height:6px;border-radius:50%;background:var(--line);transition:background .3s,width .3s}
 .dots i.on{background:var(--ink);width:16px;border-radius:3px}
-.weekstrip{display:flex;gap:5px;margin:14px 0 0}
+.weekscroll{display:flex;overflow-x:auto;scroll-snap-type:x mandatory;scrollbar-width:none;margin:0 -16px;touch-action:pan-x pan-y}
+.weekscroll::-webkit-scrollbar{display:none}
+.weekstrip{display:flex;gap:5px;flex:0 0 100%;padding:0 16px;scroll-snap-align:start;box-sizing:border-box}
 .weekstrip button{flex:1;padding:7px 0;border-radius:12px;background:var(--card2);font:700 11px 'Hanken Grotesk';line-height:1.25;color:var(--mut);position:relative}
 .weekstrip button b{display:block;font-size:14px;color:var(--ink)}
 .weekstrip button.on{background:var(--ink);color:var(--bg)}
 .weekstrip button.on b{color:var(--bg)}
+.weekstrip button.td:not(.on){box-shadow:inset 0 0 0 1.5px var(--ink)}
 .weekstrip button i{position:absolute;bottom:4px;left:50%;width:4px;height:4px;border-radius:50%;transform:translateX(-50%)}
 .banner{display:flex;align-items:center;gap:12px;background:var(--ink);color:var(--bg);border-radius:16px;padding:12px 14px;margin:12px 0 0}
 .banner .btn{min-height:36px;padding:0 12px;font-size:13px;background:var(--bg);color:var(--ink);margin-left:auto}
