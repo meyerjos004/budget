@@ -65,7 +65,8 @@ function setOnline(v){ S.online=v; }
 function periodOf(d){ const st=settings(); const anchor=st.paydays.Josh||'2026-12-09'; const k=Math.floor(daysBetween(anchor,d)/14); const start=addDays(anchor,k*14); return {start,end:addDays(start,14)}; }
 function inRange(s,a,b){ return s>=a&&s<b; }
 function txns(){ return list('txn'); }
-function planOf(amt){ const st=settings(); const base=amt*(1-(st.tithe||0)/100); return {save:round2(base*(st.save||0)/100),invest:round2(base*(st.invest||0)/100)}; }
+// KING_PLANGROSS (Dec 11): save + invest come from the whole paycheck, before tithe (tithe still goes out first). About 20% always leaves.
+function planOf(amt){ const st=settings(); const base=Number(amt)||0; return {save:round2(base*(st.save||0)/100),invest:round2(base*(st.invest||0)/100)}; }
 function periodMath(d,who){ const p=periodOf(d||today()); let inc=0,other=0,save=0,inv=0,spent=0; const T=txns().filter(t=>inRange(t.data.date,p.start,p.end)&&(!who||(t.data.who||t.who)===who));
   T.forEach(t=>{ const a=Number(t.data.amt)||0; if(t.data.type==='paycheck'){ inc+=a; const pl=planOf(a); save+=pl.save; inv+=pl.invest; } else if(t.data.type==='income') other+=a; else if(t.data.type==='charge') spent+=a; else if(t.data.type==='refund') spent-=a; });
   const budget=round2(inc-save-inv); return {p,inc:round2(inc),other:round2(other),save:round2(save),invest:round2(inv),spent:round2(spent),budget,avail:round2(budget-spent),T}; }

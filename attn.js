@@ -9,8 +9,11 @@ function attnItems(){ const out=[]; const sk=skipKeys(); const t=today(); const 
   // paychecks waiting to be added
   const st=settings(); paydayNeeded().forEach(w=>{ const key='pay:'+w+':'+cycleOf(t); if(sk.has(key)) return; out.push({key,tone:'ink',ic:'paycheck',title:'Add '+w+'’s paycheck',label:w+'’s paycheck',sub:'Payday is here',yes:'Add',no:'Not yet',onYes:()=>openForm('paycheck',{who:w})}); });
   // save + invest move
-  const moved=m.T.some(x=>x.data.type==='transfer'&&x.data.kind==='plan'); const pk='plan:'+m.start;
-  if(m.pays.length&&!moved&&(m.save+m.invest)>0&&!sk.has(pk)) out.push({key:pk,tone:'acc',ic:'transfer',title:'Move '+fmt(m.save+m.invest)+' to Robinhood joint',label:'Save + invest move, '+fmt(m.save+m.invest),sub:fmt(m.save)+' save, '+fmt(m.invest)+' invest',yes:'Moved',no:'Skip this time',onYes:()=>{ const joint=list('account').find(a=>a.data.whose==='Ours'&&a.data.type==='invest'); openForm('transfer',{amt:round2(m.save+m.invest),to:joint&&joint.id,memo:'Save + invest',kind:'plan'}); }});
+  // KING_PLANOWN (Dec 11): each person moves save + invest from their OWN paycheck. The card only shows to that person and
+  // only until they log their own plan transfer on or after that payday (it no longer adds the other person's paycheck in).
+  txns().filter(x=>x.data.type==='paycheck'&&(x.data.who||x.who)===S.me&&daysBetween(x.data.date,t)<=14).forEach(pay=>{ const w=S.me, a=Number(pay.data.amt)||0, pl=planOf(a), amt=round2(pl.save+pl.invest), pk='plan:'+w+':'+pay.id;
+    const moved=txns().some(x=>x.data.type==='transfer'&&x.data.kind==='plan'&&(x.data.who||x.who)===w&&x.data.date>=pay.data.date); if(moved||amt<=0||sk.has(pk)) return;
+    out.push({key:pk,tone:'acc',ic:'transfer',title:'Move '+fmt(amt)+' to Robinhood joint',label:'Save + invest move, '+fmt(amt),sub:'From your '+fmt(a)+' paycheck: '+fmt(pl.save)+' save, '+fmt(pl.invest)+' invest',yes:'Moved',no:'Skip this time',onYes:()=>{ const joint=list('account').find(x=>x.data.whose==='Ours'&&x.data.type==='invest'); openForm('transfer',{amt,to:joint&&joint.id,memo:'Save + invest',kind:'plan'}); }}); });
   // subscriptions renewing in the next 3 days
   list('sub').forEach(s=>{ const d=s.data.next; if(!d||d<t||daysBetween(t,d)>3) return; const key='sub:'+s.id+':'+d; if(sk.has(key)||sk.has('ack:'+key)) return;
     out.push({key,tone:'ink',ic:'subscriptions',title:esc(s.data.name)+' renews '+dueWord(d),label:s.data.name+' charge, '+nice(d),sub:fmt(s.data.amt)+' · '+esc(s.data.who||'Ours'),yes:'Got it',no:'Skip this time',noHint:'No charge this time',onYes:()=>{ skipIt('ack:'+key,s.data.name+' '+nice(d),'ack'); }}); });
