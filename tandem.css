@@ -43,3 +43,4 @@
 .tgrp{font:700 11px 'Hanken Grotesk';letter-spacing:.07em;text-transform:uppercase;color:var(--mut);margin:14px 12px 4px}
 .chip .tdot{margin-right:1px}
 @media (min-width:1000px){.tsc{min-height:58px}.tsg{grid-template-columns:56px 1fr 1fr;gap:8px}}
+.tcal button.td .tds i[style*="var(--ink)"]{background:var(--bg)!important;box-shadow:none}
