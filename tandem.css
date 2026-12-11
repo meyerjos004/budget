@@ -1,0 +1,45 @@
+/* KING_TANDEM v1: Calendar + Schedule pieces, in the budget app's look */
+.tdot{display:inline-block;border-radius:50%;flex:0 0 auto}
+.tmh{display:flex;align-items:center;justify-content:space-between;margin:0 0 10px}
+.tmh b{font:700 15px 'Hanken Grotesk'}
+.tnav{width:36px;height:36px;border-radius:11px;background:var(--card2);display:flex;align-items:center;justify-content:center}
+.tnav .ic{width:18px;height:18px}
+.tcal button{aspect-ratio:auto;min-height:46px;justify-content:flex-start;padding-top:7px}
+.tcal button.td{background:var(--ink);color:var(--bg)}
+.tcal button.sel:not(.td){background:var(--card2)}
+.tcal button.sel{outline:none;box-shadow:inset 0 0 0 1.5px var(--ink)}
+.tcal .tds{display:flex;gap:2px;height:5px;align-items:center}
+.tcal .tds+.tds{height:4px}
+.tcal .tds i{width:5px;height:5px;border-radius:50%}
+.tcal .tds i.tw{width:9px;height:3px;border-radius:2px}
+.tcal button.td .tds i{box-shadow:0 0 0 1.2px var(--bg)}
+.tdash{display:inline-block;width:12px;height:3px;border-radius:2px;background:var(--mut)}
+.tleg{display:flex;flex-wrap:wrap;gap:6px 14px;margin:12px 2px 0;font:600 12px 'Hanken Grotesk';color:var(--mut)}
+.tleg span{display:inline-flex;align-items:center;gap:6px}
+.tlink{display:inline-flex;align-items:center;gap:5px;font:700 12.5px 'Hanken Grotesk';letter-spacing:0;text-transform:none;color:var(--ink);padding:4px 2px}
+.tile.tini{font:800 14px 'Hanken Grotesk'}
+.tchk{display:inline-flex;width:20px;height:20px;border-radius:50%;background:var(--ink);color:var(--bg);align-items:center;justify-content:center;flex:0 0 auto}
+.tchk .ic{width:12px;height:12px}
+.tleg .tchk{width:16px;height:16px}.tleg .tchk .ic{width:10px;height:10px}
+.tsum{display:flex;padding:0;margin:0 0 12px}
+.tsum>div{flex:1;padding:12px 14px}
+.tsum>div+div{border-left:1px solid var(--line)}
+.tsum small{display:block;font:700 11.5px 'Hanken Grotesk';letter-spacing:.07em;text-transform:uppercase;color:var(--mut)}
+.tsum b{font-size:30px;line-height:1.15}
+.tsg{display:grid;grid-template-columns:44px 1fr 1fr;gap:6px;align-items:stretch}
+.tsg+.tsg{margin-top:6px}
+.tsh{display:flex;align-items:center;gap:6px;font:700 12.5px 'Hanken Grotesk';color:var(--mut);padding:0 4px 2px}
+.tsd{display:flex;flex-direction:column;align-items:center;justify-content:center;border-radius:12px}
+.tsd small{font:700 10.5px 'Hanken Grotesk';color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.tsd b{font:700 16px 'Hanken Grotesk'}
+.tsr.td .tsd{background:var(--ink)}.tsr.td .tsd small,.tsr.td .tsd b{color:var(--bg)}
+.tsc{display:flex;align-items:center;gap:8px;min-height:52px;padding:8px 10px;border-radius:12px;background:var(--card2);text-align:left;min-width:0}
+.tsc .tst{flex:1;min-width:0;line-height:1.2}
+.tsc .tst b{display:block;font:700 14px 'Hanken Grotesk';white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.tsc .tst small{display:block;font:600 11.5px 'Hanken Grotesk';color:var(--mut);white-space:nowrap}
+.tsc.off{color:var(--mut);font:600 14px 'Hanken Grotesk'}
+.tsc.empty{justify-content:center;background:transparent;box-shadow:inset 0 0 0 1.5px var(--line);color:var(--mut)}
+.tsc.empty.mine{color:var(--ink)}
+.tgrp{font:700 11px 'Hanken Grotesk';letter-spacing:.07em;text-transform:uppercase;color:var(--mut);margin:14px 12px 4px}
+.chip .tdot{margin-right:1px}
+@media (min-width:1000px){.tsc{min-height:58px}.tsg{grid-template-columns:56px 1fr 1fr;gap:8px}}
