@@ -4,9 +4,14 @@
    and this file adds Calendar + Schedule on top. Same data store (budget2 items), same home code.
    New kinds: 'event' {title,date,allday,start,end,who:'Us'|'Josh'|'Aimee',note}
               'shift' {who,date,type:'open'|'mid'|'close'|'off'|'other',start,end,set,note}  (each person enters their own) */
-PAGES.unshift('calendar','schedule');
-PAGELAB.calendar='Calendar'; PAGELAB.schedule='Schedule'; PAGELAB.home='Money';
-const IC_EXTRA={calendar:'l:calendar',schedule:'l:users'};
+// KING_TANDEMNAV (Dec 11, King picked option A): opens to Home; the bar has 5 spots: Home, Calendar, Schedule, Money, More.
+// The budget pages live under Money as a row of tabs along the top; Settings (and Notes + Reminders later) live under More.
+const MONEY=PAGES.filter(p=>p!=='settings');
+PAGES.length=0; PAGES.push('main','calendar','schedule','home','more');
+Object.assign(PAGELAB,{main:'Home',calendar:'Calendar',schedule:'Schedule',home:'Money',more:'More'});
+const MONEYLAB={home:'Overview',accounts:'Accounts',bills:'Bills',history:'History',goals:'Goals',subscriptions:'Subscriptions',invest:'Invest',mine:'Mine'};
+const IC_EXTRA={main:'home',calendar:'l:calendar',schedule:'l:users',more:'l:ellipsis'};
+const secOf=p=>PAGES.includes(p)?p:MONEY.includes(p)?'home':'more';
 const PCOL={Josh:'#2E5BBA',Aimee:'#B8577E',Us:'var(--ink)'};
 const SHT={open:{l:'Opening',s:'Open',c:'#2E5BBA',a:'08:00',b:'16:00'},mid:{l:'Mid',s:'Mid',c:'#A7ABB1',a:'10:00',b:'18:00'},close:{l:'Closing',s:'Close',c:'#D24B3A',a:'13:00',b:'21:00'},other:{l:'Work',s:'Work',c:'#4A4F57',a:'09:00',b:'17:00'},off:{l:'Off',s:'Off',c:null}};
 const PEOPLE=['Josh','Aimee'];
@@ -58,6 +63,28 @@ VIEWS.schedule={html(){ const t=today(); const ws=S.sweek||sunday(t); const me=S
   $$('[data-sc]',v).forEach(b=>b.onclick=()=>{ const [w,d]=b.dataset.sc.split('|'); shiftTap(w,d); });
   const st=$('#sthis'); if(st) st.onclick=()=>{ S.sweek=null; render(true); };
   const sc=$('#scopy'); if(sc) sc.onclick=()=>{ const ws=S.sweek||sunday(today()); let n=0; for(let i=0;i<7;i++){ const s=shiftOf(S.me,addDays(ws,i-7)); if(s){ make('shift',Object.assign({},s.data,{date:addDays(ws,i),set:false})); n++; } } saved(n+' shift'+(n===1?'':'s')+' copied. Tap one to change it.'); }; } };
+
+// ---------- Home (the main page): today for both of you, money at a glance, what's coming
+VIEWS.main={html(){ const t=today(); const AV=availNow(); const m=availMath(); const base=AV+Math.max(0,m.spent); const pl=base>0?AV/base:0; const AN=attnItems().length;
+  const wk=scheduled(t,addDays(t,7)).filter(x=>!(x.k==='bill'&&x.paid)).slice(0,5);
+  const up=[]; for(let i=1;i<=14&&up.length<4;i++){ const d=addDays(t,i); eventsOn(d).forEach(e=>{ if(e.data.date===d&&up.length<4) up.push([d,e]); }); }
+  const work=PEOPLE.map(w=>{ const s=shiftOf(w,t); return '<div><small>'+(w===S.me?'You':esc(w))+'</small><b>'+(!s?'<span class="mut">Not set</span>':s.data.type==='off'?'Off':fmtT(s.data.start)+'\u2013'+fmtT(s.data.end))+'</b>'+(s&&s.data.type!=='off'?'<span class="mut">'+(SHT[s.data.type]||SHT.other).l+'</span>':'')+'</div>'; }).join('');
+  const plans=eventsOn(t);
+  return '<div class="ptitle" style="display:flex;align-items:center">'+greet()+'<button class="bellb" id="hbell" aria-label="To-do">'+icon('l:bell')+(AN?'<i>'+AN+'</i>':'')+'</button></div><div class="psub">'+niceFull(t)+'</div>'+
+    '<div id="attnBox">'+attnHTML()+'</div>'+
+    '<div class="sec"><span>Today</span><button class="tlink" data-gopg="calendar">Calendar'+icon('l:chevron-right','sm')+'</button></div>'+
+    '<div class="card"><div class="tsum tw2" data-gopg="schedule" role="button">'+work+'</div>'+(plans.length?plans.map(eventRow).join(''):'<div class="empty" style="padding:14px 6px 6px">No plans today.</div>')+'</div>'+
+    '<div class="sec"><span>Money</span><button class="tlink" data-gopg="home">Budget'+icon('l:chevron-right','sm')+'</button></div>'+
+    '<button class="card tmoney" data-gopg="home"><span class="tring" id="mring">'+ringSVG(64,7)+'</span><span><small>Available</small><b class="num">'+fmt(AV,{whole:true})+'</b><small>'+fmt(Math.max(0,m.spent),{whole:true})+' spent since '+nice(m.start)+'</small></span></button>'+
+    (wk.length?'<div class="card" style="margin-top:10px">'+wk.map(c=>'<button class="row" style="width:100%;text-align:left" data-gopg="bills"><span class="tile">'+icon(c.ic)+'</span><span class="rt"><b>'+esc(c.name)+'</b><small>'+nice(c.d)+' \u00b7 '+esc(c.sub)+'</small></span>'+(c.amt!=null?'<span class="amt num">'+fmt(c.amt)+'</span>':'')+'</button>').join('')+'</div>':'')+
+    '<div class="sec"><span>Coming up</span><button class="tlink" id="hadd">'+icon('l:plus','sm')+'Add plan</button></div>'+
+    '<div class="card">'+(up.length?up.map(([d,e])=>eventRow(e).replace('<small>','<small>'+esc(nice(d))+' \u00b7 ')).join(''):'<div class="empty">Nothing planned in the next two weeks.</div>')+'</div>'; },
+ after(v){ bindAttn(v); const hb=$('#hbell'); if(hb) hb.onclick=todoSheet; $$('[data-gopg]',v).forEach(b=>b.onclick=()=>go(b.dataset.gopg)); $('#hadd').onclick=()=>planForm(null,today()); bindDay(v);
+  const r=$('#mring'); if(r){ const AV=availNow(), m=availMath(), base=AV+Math.max(0,m.spent); setRing(r,base>0?AV/base:0); } } };
+// ---------- More: settings now, Notes + Reminders next
+VIEWS.more={html(){ const R=[['settings','settings','Settings','Paydays, the plan, categories, sounds, look',1],['notes','l:sticky-note','Notes','Coming next',0],['reminders','l:bell','Reminders','Coming next, with notifications',0]];
+  return '<div class="ptitle">More</div><div class="psub">Everything else</div><div class="card">'+R.map(([k,ic,l,sub,on])=>'<button class="row" style="width:100%;text-align:left'+(on?'':';opacity:.55')+'" '+(on?'data-gopg="'+k+'"':'disabled')+'><span class="tile">'+icon(ic)+'</span><span class="rt"><b>'+l+'</b><small>'+sub+'</small></span>'+(on?icon('l:chevron-right','sm'):'')+'</button>').join('')+'</div>'; },
+ after(v){ $$('[data-gopg]',v).forEach(b=>b.onclick=()=>go(b.dataset.gopg)); } };
 // ---------- forms
 function shiftTap(w,d){ if(w!==S.me){ const s=shiftOf(w,d); if(!s){ toast(esc(w)+' adds '+(w==='Aimee'?'her':'his')+' own shifts.'); return; } openSheet('<h2>'+esc(w)+'’s shift</h2><p class="mut" style="margin:-6px 0 12px">'+niceFull(d)+'</p><div class="card">'+shiftRow(s)+'</div><p class="mut" style="font-size:13px;margin:12px 2px 0">Only '+esc(w)+' can change '+(w==='Aimee'?'her':'his')+' shifts.</p>'); return; } shiftForm(d); }
 function shiftForm(d){ const ex=shiftOf(S.me,d); const x=ex?Object.assign({},ex.data):{type:'',start:'',end:'',set:false,note:''};
@@ -90,9 +117,16 @@ function planForm(e,d){ const x=e?Object.assign({},e.data):{title:'',date:d||tod
     const del=$('#pdel'); if(del) del.onclick=()=>{ remove(e.id); closeSheet(); toast('Plan deleted'); render(true); }; }); }
 // ---------- shell changes: name, + button per page, Today panel on desktop, the other person's adds
 const _icon=icon; icon=function(n,c){ return _icon(IC_EXTRA[n]||n,c); };
-const _shell=shell; shell=function(){ _shell(); const b=$('.side .brand'); if(b) b.textContent='Tandem'; const sb=$('.side [data-go="home"]'); if(sb) sb.insertAdjacentHTML('beforebegin','<div class="tgrp">Budget</div>');
+const SECIC={main:'home',calendar:'l:calendar',schedule:'l:users',home:'l:wallet',more:'l:ellipsis'};
+const _shell=shell; shell=function(){ _shell(); const b=$('.side .brand'); if(b) b.textContent='Tandem';
+  // section icons in the bar + sidebar (Money = wallet so it is not mistaken for Home)
+  setTimeout(()=>barTo(PAGES.indexOf(secOf(S.page)),true),0);
+  PAGES.forEach((p,i)=>{ const kb=$('#kpill [data-i="'+i+'"]'); if(kb) kb.innerHTML=_icon(SECIC[p]); const sb=$('.side [data-go="'+p+'"]'); if(sb) sb.innerHTML=_icon(SECIC[p])+PAGELAB[p]; });
   const fab=$('#fab'); const orig=fab.onclick; fab.onclick=ev=>{ if(S.page==='calendar'&&!arcState){ planForm(null,S.cday||today()); return; } if(S.page==='schedule'&&!arcState){ const ws=S.sweek||sunday(today()); let d=today()<ws||today()>addDays(ws,6)?ws:today(); for(let i=0;i<7&&shiftOf(S.me,d);i++) d=addDays(d,1); shiftForm(d); return; } orig(ev); }; };
-const _render=render; render=function(soft){ _render(soft); const tp=$('#todayPanel'); if(tp&&getComputedStyle(tp).display!=='none'&&(S.page==='calendar'||S.page==='schedule')){ const t=today(); tp.innerHTML='<div class="sec" style="margin-top:0"><span>Today</span></div><div class="card">'+dayList(t)+'</div><div class="sec"><span>Tomorrow</span></div><div class="card">'+dayList(addDays(t,1))+'</div>'; bindDay(tp); } };
+go=function(p,opt){ if(!VIEWS[p]) p='main'; const changed=S.page!==p; const secChanged=secOf(S.page)!==secOf(p); if(changed){ S.page=p; S.sub=opt||null; } else if(opt!==undefined) S.sub=opt; LS.set('page',p); if(secChanged) barTo(PAGES.indexOf(secOf(p))); closeArc(); requestAnimationFrame(()=>{ render(); window.scrollTo(0,0); }); };
+function moneyTabs(){ return '<div class="tabs2 tmtabs">'+MONEY.map(p=>'<button data-mt="'+p+'" class="'+(S.page===p?'on':'')+'">'+MONEYLAB[p]+'</button>').join('')+'</div>'; }
+const _render=render; render=function(soft){ _render(soft); $$('.side [data-go]').forEach(b=>b.classList.toggle('on',b.dataset.go===secOf(S.page)));
+  if(MONEY.includes(S.page)){ const pg=$('#view .page'); if(pg){ pg.insertAdjacentHTML('afterbegin',moneyTabs()); $$('[data-mt]',pg).forEach(b=>b.onclick=()=>{ if(b.dataset.mt!==S.page){ sfx('snap',.2); go(b.dataset.mt); } }); const on=$('.tmtabs .on',pg); if(on) on.scrollIntoView({inline:'center',block:'nearest'}); } } const tp=$('#todayPanel'); if(tp&&getComputedStyle(tp).display!=='none'&&(S.page==='calendar'||S.page==='schedule'||S.page==='main'||S.page==='more')){ const t=today(); tp.innerHTML='<div class="sec" style="margin-top:0"><span>Today</span></div><div class="card">'+dayList(t)+'</div><div class="sec"><span>Tomorrow</span></div><div class="card">'+dayList(addDays(t,1))+'</div>'; bindDay(tp); } };
 const _auth=showAuth; showAuth=async function(){ await _auth(); const c=$('.authcard'); if(!c) return; const mk=$('.mk',c); if(mk) mk.textContent='T'; const h=$('h1',c); if(h&&/Set up/.test(h.textContent)) h.textContent='Set up Tandem'; const s=$('button[type=submit]',c); if(s) s.textContent=/Set code/.test(s.textContent)?'Set code and open':'Open Tandem'; };
 const _pull=pull; let seenTandem=null; pull=async function(first){ const before=new Set(); S.items.forEach((i,k)=>{ if(i.kind==='event'||i.kind==='shift') before.add(k+'@'+i.updated_at); }); await _pull(first); if(first) return; const news=[]; S.items.forEach((i,k)=>{ if((i.kind==='event'||i.kind==='shift')&&!i.deleted&&i.who&&i.who!==S.me&&!before.has(k+'@'+i.updated_at)) news.push(i); }); news.slice(-1).forEach(i=>toast(esc(i.who)+(i.kind==='shift'?' updated '+(i.who==='Aimee'?'her':'his')+' shifts':' added '+esc(i.data.title||'a plan')))); };
 // ---------- boot (budget app.js, with Calendar as the first page)
@@ -102,7 +136,7 @@ async function boot(){ try{ IC=await (await fetch('icons.json?v=27')).json(); }c
   try{ const ok=await rpc('budget2_check',{code:S.code}); if(!ok) return signOut(); }catch(e){}
   start(); }
 let started=false;
-async function start(){ S.page=LS.get('page','calendar'); if(!VIEWS[S.page]) S.page='calendar'; shell(); render(); await pull(true); runRecurring(); render(true); loadPrices().then(()=>{ if(['home','accounts','invest'].includes(S.page)) render(true); });
+async function start(){ S.page=LS.get('page','main'); if(!VIEWS[S.page]) S.page='main'; shell(); render(); await pull(true); runRecurring(); render(true); loadPrices().then(()=>{ if(['home','accounts','invest'].includes(S.page)) render(true); });
   if(started) return; started=true;
   liveConnect(); setInterval(()=>{ if(!document.hidden&&!LIVE.ok) pull(false); },5000); setInterval(()=>{ if(!document.hidden) pull(false); },30000); setInterval(()=>{ if(!document.hidden) loadPrices().then(()=>{ if(['home','invest','accounts'].includes(S.page)&&!$('#sw.show')) render(true); }); },60000); setInterval(applyLook,60000);
   document.addEventListener('visibilitychange',()=>{ if(!document.hidden){ pull(false); pushNow(); liveConnect(); } });

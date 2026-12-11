@@ -44,3 +44,14 @@
 .chip .tdot{margin-right:1px}
 @media (min-width:1000px){.tsc{min-height:58px}.tsg{grid-template-columns:56px 1fr 1fr;gap:8px}}
 .tcal button.td .tds i[style*="var(--ink)"]{background:var(--bg)!important;box-shadow:none}
+.tmtabs{position:sticky;top:0;z-index:5;background:var(--bg);margin:-4px -16px 12px;padding:calc(4px + var(--safeT)) 16px 0;scrollbar-width:none}
+.tmtabs::-webkit-scrollbar{display:none}
+.main:has(.tmtabs){padding-top:4px}
+.tw2{border:0;box-shadow:none;background:var(--card2);margin:0 0 6px;cursor:pointer}
+.tw2 b{display:block;font:700 17px 'Hanken Grotesk';margin-top:2px}
+.tw2 .mut{font-size:12.5px}
+.tmoney{display:flex;align-items:center;gap:16px;width:100%;text-align:left}
+.tmoney small{display:block;font-size:12.5px;color:var(--mut)}
+.tmoney b{display:block;font-size:30px;line-height:1.1}
+.tmoney .tring{width:64px;height:64px;flex:0 0 64px;display:block}
+.tlink .ic{margin-left:2px}
